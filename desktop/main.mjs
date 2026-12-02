@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { startDesktopServer } from './server.mjs'
 import { startLocalServices } from './services.mjs'
 import { createVectorRuntime } from './vector-runtime.mjs'
+import { buildMenuTemplate, editableContextMenuTemplate } from './menu.mjs'
 
 const DESKTOP_ROOT = fileURLToPath(new URL('.', import.meta.url))
 const ROOT = join(DESKTOP_ROOT, '..')
@@ -39,6 +40,10 @@ async function createWindow() {
       nodeIntegration: false,
       sandbox: true,
     },
+  })
+  window.webContents.on('context-menu', (_event, params) => {
+    if (!params.isEditable) return
+    Menu.buildFromTemplate(editableContextMenuTemplate(params.editFlags)).popup({ window })
   })
   await window.loadURL(url)
   window.webContents.setWindowOpenHandler(({ url: externalUrl }) => {
@@ -92,11 +97,9 @@ async function startBundledServices(root) {
 }
 
 function buildMenu() {
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: '算法练习室', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'quit' }] },
-    { label: '练习', submenu: [{ label: '重新加载学习空间', accelerator: 'CmdOrCtrl+Shift+R', click: (_item, window) => window?.loadURL(window.webContents.getURL()) }, { role: 'toggleDevTools' }] },
-    { label: '窗口', submenu: [{ role: 'minimize' }, { role: 'close' }] },
-  ]))
+  Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate(
+    (_item, window) => window?.loadURL(window.webContents.getURL()),
+  )))
 }
 
 const hasInstanceLock = app.requestSingleInstanceLock()
