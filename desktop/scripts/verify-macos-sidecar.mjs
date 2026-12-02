@@ -18,10 +18,12 @@ for (const relative of ['sidecar-stage/python/bin/python3.12', 'sidecar-stage/ja
   if (result.status !== 0 || !/arm64|universal/i.test(result.stdout)) throw new Error(`运行时不是 arm64/universal：${result.stdout}`)
 }
 const dist = join(desktopRoot, 'dist')
-const artifacts = readdirSync(dist).filter(name => /\.(dmg|zip)$/.test(name) && statSize(join(dist, name)))
-if (artifacts.length < 2) throw new Error('缺少 macOS dmg/zip 产物')
-const zip = artifacts.find(name => name.endsWith('.zip'))
-if (!zip) throw new Error('缺少 macOS zip 产物')
+const { version } = JSON.parse(readFileSync(join(desktopRoot, 'package.json'), 'utf8'))
+const zip = `AlgoCoach-${version}-arm64.zip`
+const artifacts = [`AlgoCoach-${version}-arm64.dmg`, zip]
+for (const name of artifacts) {
+  if (!statSize(join(dist, name))) throw new Error(`缺少 macOS arm64 产物：${name}`)
+}
 const unpacked = mkdtempSync(join(tmpdir(), 'algocoach-macos-sidecar-'))
 try {
   // macOS runners may ship a BSD unzip that cannot inspect electron-builder's
@@ -40,18 +42,28 @@ try {
   for (const file of [python, java, gateway]) {
     if (!existsSync(file)) throw new Error(`macOS zip 解压后缺少：${file.slice(appRoot.length + 1)}`)
   }
-  const pythonProbe = spawnSync(python, ['-c', 'import platform,sys; assert platform.machine() in ("arm64", "aarch64"); print(sys.version)'], {
+  const pythonProbe = spawnSync(python, ['-c', `
+import platform, sys, zipfile
+
+if platform.machine() not in ('arm64', 'aarch64'):
+    sys.exit('打包 Python 不是 arm64')
+with zipfile.ZipFile(sys.argv[1]) as gateway:
+    resolvers = [name for name in gateway.namelist()
+                 if name.startswith('BOOT-INF/lib/netty-resolver-dns-native-macos-')]
+if len(resolvers) != 1 or not resolvers[0].endswith('-osx-aarch_64.jar'):
+    sys.exit(f'Gateway JAR 必须且只能包含 arm64 macOS DNS 解析器：{resolvers}')
+`, gateway], {
     encoding: 'utf8',
     env: { ...process.env, PYTHONHOME: join(sidecar, 'python'), PYTHONPATH: join(sidecar, 'site-packages'), PYTHONDONTWRITEBYTECODE: '1' },
     timeout: 30000,
   })
-  if (pythonProbe.status !== 0) throw new Error(`打包 Python 无法启动：${pythonProbe.stderr || pythonProbe.error}`)
+  if (pythonProbe.status !== 0) throw new Error(`打包 Python/Gateway 验证失败：${pythonProbe.stderr || pythonProbe.error}`)
   const javaProbe = spawnSync(java, ['-version'], { encoding: 'utf8', timeout: 30000 })
   if (javaProbe.status !== 0) throw new Error(`打包 Java 无法启动：${javaProbe.stderr || javaProbe.error}`)
 } finally {
   rmSync(unpacked, { recursive: true, force: true })
 }
-console.log(`macOS arm64 sidecar verified: ${artifacts.join(', ')}`)
+console.log(`macOS arm64 sidecar and Gateway DNS resolver verified: ${artifacts.join(', ')}`)
 
 function findFile(root, predicate) {
   const visit = directory => {

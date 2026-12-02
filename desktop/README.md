@@ -20,15 +20,15 @@ cd frontend && npm run build
 cd ../backend/gateway && mvn -B -DskipTests package
 cd ../../desktop && npm ci
 npm run prepare:sidecar
-npm run package:mac       # macOS Apple Silicon
-npm run package:linux     # Linux x86_64
+npm run package:mac:arm64  # Apple Silicon（M 系列）
+npm run package:linux      # Linux x86_64
 ```
 
-默认 `package:mac` 生成 Apple Silicon 包，Linux 默认生成 x86_64 包。Intel Mac 使用 `npm run package:mac:x64`。macOS 架构包应在对应的 macOS runner 上构建，Linux x86_64 包应在 Linux x86_64 runner 上构建。
+在 Apple Silicon Mac 上使用原生 arm64 的 Java、Python 和 Node 构建。Gateway 会打包 Netty 的 `osx-aarch_64` 原生 DNS 解析器，读取 macOS 的 DNS 配置，而不是回退到通用 DNS 发现。`package:mac` 仍默认构建 arm64；Intel Mac 使用 `npm run package:mac:x64`，对应的 Gateway 构建使用 `osx-x86_64` 解析器。
 
 Linux x86_64 产物包括 `AppImage` 和 `deb`，构建时会校验 Debian maintainer 元数据，并把前端静态资源嵌入安装包。
 
-构建后可运行 `npm run verify:linux`，macOS runner 上对应运行 `npm run verify:mac:arm64` 或 `npm run verify:mac:x64`。
+Apple Silicon 构建后运行 `npm run verify:mac:arm64` 和 `npm run verify:mac:sidecar`。后者会解压 ZIP，启动内置 Python 和 Java，并检查 Gateway JAR 只包含 arm64 版 macOS DNS 解析器。Linux 运行 `npm run verify:linux`，Intel Mac 运行 `npm run verify:mac:x64`。
 
 没有配置 Apple Developer ID 和公证凭据时，构建产物不具备 Developer ID 签名或公证。macOS 可能拦截从网络下载的应用；本地启动验证不等于 Gatekeeper 验证。
 
