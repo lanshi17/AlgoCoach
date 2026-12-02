@@ -434,7 +434,7 @@ Constants:
 | `WORKSPACE_GAP` | 12 |
 | `WORKSPACE_PADDING_X` | 24 |
 
-The actual container width comes from `ResizeObserver`, not `window.innerWidth`. This matters because the sidebar can be 68px or 272px, and the editor must not be squeezed to zero by stale viewport math.
+The actual container width comes from `ResizeObserver`, not `window.innerWidth`. This matters because the sidebar can be 72px or 272px, and the editor must not be squeezed to zero by stale viewport math.
 
 ### Docked vs floating
 

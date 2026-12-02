@@ -230,15 +230,15 @@ export default function Header() {
     : ''
 
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-line-100 bg-canvas px-4 py-2.5 xl:h-[84px] xl:flex-nowrap xl:px-6 xl:py-0">
+    <header className="flex shrink-0 flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-border bg-surface px-4 py-2.5 xl:h-[60px] xl:flex-nowrap xl:px-5 xl:py-0">
       <div className="flex min-w-0 flex-1 basis-full items-center gap-2.5 xl:basis-auto xl:min-w-[160px]">
-        <h1 className="truncate text-lg font-semibold tracking-title text-text-primary">
+        <h1 className="truncate text-[15px] font-semibold tracking-title text-text-primary">
           {activeProblem ? (activeProblem.titleCn ?? activeProblem.title) : '选择一页练习'}
         </h1>
         {activeProblem && <Badge difficulty={activeProblem.difficulty} />}
       </div>
 
-      <div className="flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-muted px-2 text-meta tracking-cn">
+      <div className="flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-surface-soft px-2 text-meta tracking-cn">
         <span className={`h-1.5 w-1.5 rounded-full ${mode === 'FOCUS' ? 'bg-focus' : mode === 'REVIEW' ? 'bg-success' : 'bg-text-muted'}`} />
         <span className={mode === 'FOCUS' ? 'font-medium text-focus' : mode === 'REVIEW' ? 'font-medium text-success' : 'text-text-secondary'}>
           {MODE_LABEL[mode]}
@@ -250,7 +250,7 @@ export default function Header() {
         <span role="timer" aria-label={remainingTimeSec === undefined
           ? `专注用时 ${formatDuration(focusDurationSec)}`
           : `专注用时 ${formatDuration(focusDurationSec)}，剩余 ${formatDuration(remainingTimeSec)}`}
-          className="shrink-0 whitespace-nowrap rounded-full bg-surface-muted px-2 py-1 font-mono text-[11px] tabular-nums text-text-secondary">
+          className="shrink-0 whitespace-nowrap rounded-md border border-border px-2 py-1 font-mono text-[11px] tabular-nums text-text-secondary">
           {formatDuration(focusDurationSec)}
           {remainingTimeSec !== undefined && <span className="ml-1.5 text-accent">· 剩余 {formatDuration(remainingTimeSec)}</span>}
         </span>
@@ -261,7 +261,7 @@ export default function Header() {
         value={lang}
         onChange={event => setLang(event.target.value as CodeLanguage)}
         disabled={mode === 'FOCUS'}
-        className="h-9 shrink-0 rounded-full border border-line-300 bg-surface px-3 text-sm tracking-cn text-text-secondary
+        className="h-8 shrink-0 rounded-md border border-line-300 bg-surface px-2 text-meta tracking-cn text-text-secondary
                    outline-none transition-colors hover:border-ink-450 focus:border-accent
                    disabled:cursor-not-allowed disabled:opacity-50"
       >
@@ -271,7 +271,7 @@ export default function Header() {
       <div className="ml-auto flex items-center gap-1.5">
         {mode === 'REVIEW' && (
           <button onClick={enterFocus}
-            className="h-9 shrink-0 whitespace-nowrap rounded-full border border-line-300 px-3 text-sm font-medium tracking-cn
+            className="h-8 shrink-0 whitespace-nowrap rounded-md border border-line-300 px-3 text-meta font-medium tracking-cn
                        text-text-secondary transition-colors hover:border-ink-450 hover:text-text-primary">
             继续做题
           </button>
@@ -279,7 +279,7 @@ export default function Header() {
 
         {mode === 'FOCUS' && (
           <button onClick={() => { setLastSubmission(null); exitFocus() }} disabled={isBusy}
-            className="h-9 shrink-0 whitespace-nowrap rounded-full border border-line-300 px-3 text-sm font-medium tracking-cn
+            className="h-8 shrink-0 whitespace-nowrap rounded-md border border-line-300 px-3 text-meta font-medium tracking-cn
                        text-text-secondary transition-colors hover:border-ink-450 hover:text-text-primary disabled:opacity-40">
             结束专注
           </button>
@@ -290,7 +290,7 @@ export default function Header() {
             aria-label="运行"
             aria-busy={runLoading}
             aria-describedby={judgeCapabilityNote ? 'judge-capability-note' : undefined}
-            className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-line-300 px-3 text-sm font-medium tracking-cn
+            className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-line-300 px-3 text-meta font-medium tracking-cn
                        text-text-secondary transition-colors hover:border-ink-450 hover:text-text-primary disabled:opacity-40">
             {runLoading ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
             {runLoading ? '运行中' : '运行'}
@@ -299,7 +299,7 @@ export default function Header() {
             aria-label="提交"
             aria-busy={submitLoading}
             aria-describedby={judgeCapabilityNote ? 'judge-capability-note' : undefined}
-            className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-ink-950 px-3.5 text-sm font-medium tracking-cn text-canvas transition-colors hover:opacity-90
+            className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-ink-950 px-3.5 text-meta font-medium tracking-cn text-canvas transition-colors hover:bg-accent
                        disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-text-muted">
             {submitLoading ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
             {submitLoading ? '提交中' : '提交'}

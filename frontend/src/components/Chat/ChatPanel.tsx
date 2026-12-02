@@ -261,7 +261,7 @@ export default function ChatPanel() {
       }} className="min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-3">
         {!isFocus && messages.length === 0 && !loading && !animation && (
           <div className="mx-1 my-8 border-y border-border py-6 dark:border-border-dark">
-            <h2 className="text-lg font-semibold tracking-title text-text-primary">
+            <h2 className="text-[15px] font-semibold tracking-title text-text-primary">
               先写下你的观察
             </h2>
             <p className="mt-2 max-w-[30ch] text-body leading-5 tracking-cn text-text-secondary">

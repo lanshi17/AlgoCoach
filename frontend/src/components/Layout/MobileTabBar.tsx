@@ -14,7 +14,7 @@ export default function MobileTabBar() {
   return (
     <nav
       aria-label="主导航"
-      className="flex shrink-0 border-t border-line-100 bg-canvas pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="flex shrink-0 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
     >
       {NAV_ITEMS.map(({ to, icon: Icon, label }) => (
         <NavLink
@@ -22,7 +22,7 @@ export default function MobileTabBar() {
           to={to}
           end={to === '/home'}
           className={({ isActive }) =>
-            `relative flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 pb-1 pt-1.5 text-xs leading-4 tracking-cn transition-colors duration-150
+            `relative flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 pb-1 pt-1.5 text-[10.5px] leading-3 tracking-cn transition-colors duration-150
              ${isActive
                ? 'font-medium text-accent'
                : 'text-text-secondary hover:text-text-primary'}`

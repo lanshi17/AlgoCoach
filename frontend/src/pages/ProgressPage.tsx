@@ -79,7 +79,7 @@ export default function ProgressPage() {
             </section>
 
             <section className="rounded-panel border border-border bg-surface p-6">
-              <h2 className="mb-4 text-lg font-semibold tracking-title text-text-primary">最近 35 天</h2>
+              <h2 className="mb-4 text-[15px] font-semibold tracking-title text-text-primary">最近 35 天</h2>
               <div className="grid grid-cols-7 gap-1.5 sm:grid-cols-10 md:grid-cols-7 lg:grid-cols-[repeat(35,minmax(0,1fr))]">
                 {profile.dailyAttempts.map(day => <div key={day.date} role="img"
                   aria-label={`${day.date}，提交 ${day.count} 次`} title={`${day.date} · ${day.count} 次`}
@@ -91,7 +91,7 @@ export default function ProgressPage() {
 
             <section className="grid gap-6 lg:grid-cols-2">
               <div className="rounded-panel border border-border bg-surface p-6">
-                <h2 className="mb-4 text-lg font-semibold tracking-title text-text-primary">知识点掌握度</h2>
+                <h2 className="mb-4 text-[15px] font-semibold tracking-title text-text-primary">知识点掌握度</h2>
                 {profile.topics.length ? <div className="space-y-3">
                   {profile.topics.slice(0, 8).map(topic => <div key={topic.topic}>
                     <div className="mb-1 flex min-w-0 items-start justify-between gap-2 text-xs">
@@ -106,7 +106,7 @@ export default function ProgressPage() {
               </div>
 
               <div className="rounded-panel border border-border bg-surface p-6">
-                <h2 className="mb-4 text-lg font-semibold tracking-title text-text-primary">最近训练</h2>
+                <h2 className="mb-4 text-[15px] font-semibold tracking-title text-text-primary">最近训练</h2>
                 {profile.recentProblems.length ? <div className="divide-y divide-border dark:divide-border-dark">
                   {profile.recentProblems.slice(0, 8).map((item, index) => <div key={`${item.problemId}-${item.createdAt}-${index}`}
                     className="flex flex-col gap-1.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3">
@@ -126,7 +126,7 @@ export default function ProgressPage() {
           </div>
         )}
         <section className="mt-6 rounded-panel border border-border bg-surface p-6" aria-labelledby="review-history-title">
-          <h2 id="review-history-title" className="text-lg font-semibold tracking-title text-text-primary">已保存的复盘</h2>
+          <h2 id="review-history-title" className="text-[15px] font-semibold tracking-title text-text-primary">已保存的复盘</h2>
           {(() => {
             const due = dueReviewEntries(reviews, new Date(reviewNow))
             const pending = reviews.filter(review => !due.some(entry => entry.problemId === review.problemId))
@@ -239,7 +239,7 @@ function LocalLedger({ records }: { records: LocalPracticeRecord[] }) {
   return <section className="rounded-panel border border-border bg-surface p-6" aria-labelledby="local-ledger-title">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h2 id="local-ledger-title" className="text-lg font-semibold tracking-title text-text-primary">这台电脑上的练习本</h2>
+        <h2 id="local-ledger-title" className="text-[15px] font-semibold tracking-title text-text-primary">这台电脑上的练习本</h2>
       </div>
       <span className="text-xs text-text-muted dark:text-text-dark-muted">退出专注时自动记一页</span>
     </div>

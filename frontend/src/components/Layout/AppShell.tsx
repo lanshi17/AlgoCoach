@@ -471,7 +471,7 @@ function Workspace() {
     const visibility = key === 'chat' && chatSuppressed
       ? 'hidden'
       : `${panel === key ? 'flex' : 'hidden'} xl:flex`
-    return `${visibility} relative w-full min-h-0 min-w-0 flex-col overflow-visible bg-surface xl:rounded-[18px] xl:border xl:border-border ${dockedWidthClass}`
+    return `${visibility} relative w-full min-h-0 min-w-0 flex-col overflow-visible bg-surface xl:rounded-[12px] xl:border xl:border-border xl:shadow-light ${dockedWidthClass}`
   }
 
   const panelStyle = (key: WorkspacePanelKey): React.CSSProperties | undefined => {
@@ -496,7 +496,7 @@ function Workspace() {
       <div
         key={`placeholder-${key}`}
         aria-label={`${label}已独立为浮窗`}
-        className={`hidden min-h-0 flex-col items-center justify-center gap-2 rounded-[18px] border border-dashed border-line-300 bg-surface/40 text-meta text-text-muted xl:flex ${widthClass}`}
+        className={`hidden min-h-0 flex-col items-center justify-center gap-2 rounded-[12px] border border-dashed border-line-300 bg-surface/40 text-meta text-text-muted xl:flex ${widthClass}`}
       >
         <span>{label}已独立为浮窗</span>
         <button type="button" onClick={() => setPanelMode(key, 'docked')} className="rounded-full border border-border px-2.5 py-1 text-[11px] transition-colors hover:border-accent/60 hover:text-accent dark:border-border-dark">
@@ -536,7 +536,7 @@ function Workspace() {
             const value = event.target.value
             if (value !== 'custom') applyPreset(value as WorkspacePresetId | 'saved')
           }}
-          className="h-7 rounded-full border border-border bg-surface px-2 text-[11px] text-text-secondary outline-none transition-colors hover:border-accent/60"
+          className="h-7 rounded-[6px] border border-border bg-surface px-2 text-[11px] text-text-secondary outline-none transition-colors hover:border-accent/60"
         >
           {WORKSPACE_PRESETS.map(preset => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
           {layout.customPreset && <option value="saved">我的布局</option>}
@@ -552,7 +552,7 @@ function Workspace() {
               aria-label={`${item.label}：${floating ? '嵌入布局' : '独立为浮窗'}`}
               title={floating ? `将${item.label}嵌入布局` : `将${item.label}独立为浮窗`}
               onClick={() => setPanelMode(item.key, floating ? 'docked' : 'floating')}
-              className={`inline-flex h-8 items-center gap-1 rounded-full border px-2 text-[11px] transition-colors ${floating
+              className={`inline-flex h-7 items-center gap-1 rounded-[6px] border px-2 text-[11px] transition-colors ${floating
                 ? 'border-accent/30 bg-accent-soft text-accent'
                 : 'border-border text-text-secondary hover:border-ink-450 hover:text-text-primary'}`}
             >
@@ -566,7 +566,7 @@ function Workspace() {
           aria-label="保存当前布局为我的布局"
           title="把当前题目/教练栏宽度保存为「我的布局」"
           onClick={savePreset}
-          className="inline-flex h-8 items-center gap-1 rounded-full border border-border px-2 text-[11px] text-text-secondary transition-colors hover:border-ink-450 hover:text-text-primary"
+          className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border px-2 text-[11px] text-text-secondary transition-colors hover:border-ink-450 hover:text-text-primary"
         >
           <Save size={12} />
           <span>保存</span>
@@ -576,7 +576,7 @@ function Workspace() {
           aria-label="重置面板布局"
           title="重置宽度、停靠状态和浮窗位置"
           onClick={resetLayout}
-          className="inline-flex h-8 items-center gap-1 rounded-full border border-border px-2 text-[11px] text-text-secondary transition-colors hover:border-ink-450 hover:text-text-primary"
+          className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border px-2 text-[11px] text-text-secondary transition-colors hover:border-ink-450 hover:text-text-primary"
         >
           <RotateCcw size={12} />
           <span>重置</span>

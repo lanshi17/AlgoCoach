@@ -57,7 +57,7 @@ frontend/
     │   ├── Layout/
     │   │   ├── AppShell.tsx        # 顶层布局：Sidebar + Header + 三栏
     │   │   ├── Sidebar.tsx         # 分组左侧导航（248/68px 两形态）
-    │   │   ├── Header.tsx          # 84px 工作区顶栏：题目、模式、计时、运行/提交
+    │   │   ├── Header.tsx          # 60px 工作区顶栏：题目、模式、计时、运行/提交
     │   │   ├── ColumnResizer.tsx   # 可拖拽/键盘调整的分隔条（只报告宽度）
     │   │   ├── FloatingPanelChrome.tsx      # 浮窗标题栏：拖动、最大化、嵌入
     │   │   ├── FloatingPanelResizeHandle.tsx # 浮窗右下角缩放柄
@@ -97,24 +97,22 @@ frontend/
 
 ## 3. 已有组件详细规格
 
-### 3.0 外壳视觉系统（2026-12 console language）
+### 3.0 外壳视觉系统（2026-11 shell）
 
-**色调**：冷灰蓝画布 `#F9FAFD` + 纯白面板 + 1px 发丝线 `#E6E9EF`，强调色 `#5B58FF` 只用于当前状态、链接和焦点。所有表面、文字、边框 token 都在 `index.css` 的 `:root` / `:root.dark` 中通过 CSS 变量切换；组件只写 `bg-surface` / `text-text-secondary`，不再成对书写 `dark:*` 别名。暗色画布 `#0B0C0F`，面板 `#121417`。
+**色调**：中性灰画布 + 纯白面板 + 1px 分隔线，强调色为 `#4A45E8`（暗色 `#9A96FF`）。所有表面、文字、边框 token 都在 `index.css` 的 `:root` / `:root.dark` 中通过 CSS 变量切换；组件只写 `bg-surface` / `text-text-secondary`，不再成对书写 `dark:*` 别名。暗色画布 `#0B0C0E`，面板 `#121417`。
 
 **形状与字号**：
-- 控件 10px 圆角，卡片 18px（`rounded-card`），大面板 24px（`rounded-panel`），缩略图 12px，tooltip 6px；按钮、导航行和状态标签使用全圆角。
-- 字号 token：`display` / `page` 28/36、`section` 18/28、`body` 14/20、`meta` 12/16、`label` 11/14；字距 `cn` 0.4px、`title` 0.5px、`num` -0.24px。
-- `text-muted` 只承担元数据；`text-secondary` 承担说明文字。数字使用 `tabular-nums`。
-- 强调色只用于当前状态、链接和焦点；主操作按钮为 `bg-ink-950 text-white` 胶囊，悬停只降低透明度。
-- 只有悬浮元素带阴影：`0 12px 28px rgb(11 12 15 / 0.042)`；静态卡片只用发丝线和留白分隔。
+- 控件 8px 圆角，容器 12px（`rounded-card`），大面板 16px（`rounded-panel`）；只有难度与状态标签保留全圆角。
+- 浅色 `text-muted` 对画布/白面保持 ≥4.5:1；Monaco 的 paper/ink 主题镜像 `--code-*` 色值，不单独维护旧强调色。
+- 字号 token：`display` 28、`page` 22、`section` 13、`body` 13.5、`meta` 12、`label` 10.5（拉丁大写标签）；数字使用 `tabular-nums`。
+- 强调色只用于当前状态、链接和焦点；主操作按钮统一为 `bg-ink-950 text-canvas`，悬停转 accent。
 
 **页面骨架**：
-- `PageShell` 统一控制台页面的滚动层、左右留白和页头。`width="wide"` = 1600px（学习空间、进度、图谱、笔记、知识库），`width="narrow"` = 880px（设置、题库登录）；页面留白 20px（移动）/ 24px（桌面）。
-- `PageHeader` 是唯一页头：可选 20px 线性图标 + 28/36 标题 + 右侧胶囊操作；无 eyebrow、无 kicker、无底板。
-- `Sidebar` 展开宽度 272px、折叠 68px（编码工作区强制折叠）；品牌区 84px，导航行 36px 胶囊，图标 20px、1.5px 描边；悬停同时切换 `n-150` 背景和字重，当前项使用 `line-100` 背景。
-- 编码工作区不使用 `PageShell`：它由 84px `Header`、布局条和三栏画布组成，见 3.1。
+- `PageShell` 统一控制台页面的滚动层、左右留白和页头。`width="wide"` = 1200px（学习空间、进度、图谱、笔记、知识库），`width="narrow"` = 880px（设置、题库登录）。
+- `PageHeader` 是唯一页头：图标方框 + 22px 标题 + 右侧操作，底部 1px 分隔线；禁止 eyebrow / kicker / 副标题。
+- 编码工作区不使用 `PageShell`：它由 60px `Header`、36px 布局条和三栏画布组成，见 3.1。
 - 引导式学习页只在 `>=1360px` 启用三栏网格；更窄时大纲、教练、代码区纵向堆叠并由整页滚动。窗口变窄只收缩渲染宽度，不写回保存的栏宽；恢复宽屏后仍使用学习者保存的三栏宽度。
-- 移动端 (`<md`) 使用 56px 六项底部标签栏；页面留白 20px，可点击操作至少 44px 高，回到桌面断点后恢复 36px 的紧凑尺寸。
+- 移动端 (`<md`) 使用 56px 六项底部标签栏；页面留白降为 20px，可点击操作至少 44px 高，回到桌面断点后恢复 32/36px 的紧凑尺寸。
 
 ### 3.1 AppShell.tsx
 
@@ -126,7 +124,7 @@ frontend/
 - `useEffect` 监听 `theme` 变化，切换 `<html>` 的 `dark` class
 - 当 `mode === 'FOCUS'` 时，在顶部渲染 `focus-mode-bar`（红色细条 + 脉冲动画）
 - 三栏宽度由 `WorkspaceLayout` 状态驱动：题目栏默认 `420px`、对话栏默认 `360px`（各 280–720 / 260–560），编辑器栏 `flex-1`。`>=1280px` 时在每个面板边缘渲染 `ColumnResizer`，宽度写入 CSS 变量 `--problem-w` / `--chat-w`
-- `xl` 顶栏为 84px，其下是 36px 布局条：四个预设（均衡 / 宽编辑器 / 宽题目 / 宽教练）、「我的布局」保存、重置，以及每个面板的「独立/嵌入」开关；三栏之间 12px 间距、18px 圆角、1px 边框
+- `xl` 顶栏为 60px，其下是 36px 布局条：四个预设（均衡 / 宽编辑器 / 宽题目 / 宽教练）、「我的布局」保存、重置，以及每个面板的「独立/嵌入」开关；三栏之间 12px 间距、12px 圆角、1px 边框
 - 面板「独立」后改为 `position: fixed` 浮窗，由 `FloatingPanelChrome` 拖动、最大化，由 `FloatingPanelResizeHandle` 缩放；被浮动的面板在网格中留下同宽占位块，内容组件始终挂载，切换停靠状态不会重建 Monaco 或聊天
 - 布局通过 `layoutStorage.packLayout`（版本信封）写入 `workspaceStorageKey('algocoach.workspaceLayout')`，120ms 防抖；`useLayoutStorageSync` 接收其他标签页的 `storage` 事件
 - `useLayoutStorageSync` / `ResizeObserver` 分别处理跨标签页和窗口尺寸变化；窗口缩放时用 `clampFloatRect` 把浮窗拉回视口
@@ -142,7 +140,7 @@ frontend/
 
 ### 3.2 Sidebar.tsx
 
-**职责**：可折叠左侧导航。同一个组件有两种形态：控制台 272px 文字栏、编码工作区 68px 图标栏。
+**职责**：可折叠左侧导航。同一个组件有两种形态：控制台 248px 文字栏、编码工作区 68px 图标栏。
 
 **Props**：无
 
@@ -152,7 +150,7 @@ frontend/
 - 导航分组：训练（学习空间、编码练习）、档案（刷题进度、知识图谱、学习笔记）、系统（设置）
 
 **关键逻辑**：
-- 折叠 `68px`、展开 `272px`，`transition-[width] duration-200`；`/workspace` 强制 68px 且隐藏展开按钮
+- 折叠 `68px`、展开 `248px`，`transition-[width] duration-200`；`/workspace` 强制 68px 且隐藏展开按钮
 - 当前项：accent-soft 背景 + 左侧 2px 强调条 + accent 图标；未选中项 hover 使用 `surface-muted`
 - 底部是主题切换和展开/折叠，展开时显示文字，折叠时保留 `aria-label` 与 `title`
 
@@ -165,7 +163,7 @@ frontend/
 
 ### 3.3 Header.tsx
 
-**职责**：编码工作区顶栏（84px），显示题目标题、难度徽章、mode 状态、FOCUS 计时、语言选择、运行/提交按钮。
+**职责**：编码工作区顶栏（60px），显示题目标题、难度徽章、mode 状态、FOCUS 计时、语言选择、运行/提交按钮。
 
 **Props**：无
 

@@ -90,7 +90,7 @@ export default function KnowledgeBasePage() {
       {message && <div role="status" className="mb-4 rounded-md border border-success/30 bg-success/10 px-3 py-2 text-body text-success">{message}</div>}
 
       <section className="mb-4 rounded-card border border-border bg-surface p-5" aria-label="个性化记忆点">
-        <h2 className="text-lg font-semibold tracking-title text-text-primary">个性化记忆点</h2>
+        <h2 className="text-[15px] font-semibold tracking-title text-text-primary">个性化记忆点</h2>
         <p className="mt-1 text-xs text-text-muted">这里管理教练记录的学习习惯与常见错误；删除只影响这些记忆点。训练记录及其他对话记忆不会在此删除。</p>
         {memoryError && <p role="alert" className="mt-2 text-sm text-danger">{memoryError}</p>}
         {!patterns.length && !memoryError && <p className="mt-3 text-sm text-text-muted">暂无记忆点。</p>}
@@ -98,7 +98,7 @@ export default function KnowledgeBasePage() {
       </section>
 
       <section className="space-y-4 rounded-card border border-border bg-surface p-5">
-        <div className="flex items-center gap-2"><Database size={16} className="text-accent" /><h2 className="text-lg font-semibold tracking-title text-text-primary">Embedding 模型</h2></div>
+        <div className="flex items-center gap-2"><Database size={16} className="text-accent" /><h2 className="text-[15px] font-semibold tracking-title text-text-primary">Embedding 模型</h2></div>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="text-xs text-text-muted">供应商
             <select className={field} value={draft.provider} onChange={event => setDraft({ ...draft, provider: event.target.value as KnowledgeEmbeddingConfig['provider'] })}>
@@ -130,7 +130,7 @@ export default function KnowledgeBasePage() {
 
       <section className="mt-5 rounded-card border border-border bg-surface p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="text-lg font-semibold tracking-title text-text-primary">源知识库</h2><p className="mt-1 text-meta text-text-muted">支持 TXT、Markdown、JSON、CSV、HTML、PDF、DOCX 和 ZIP；单文件 20 MB，单次 100 MB。</p></div>
+          <div><h2 className="text-[15px] font-semibold tracking-title text-text-primary">源知识库</h2><p className="mt-1 text-meta text-text-muted">支持 TXT、Markdown、JSON、CSV、HTML、PDF、DOCX 和 ZIP；单文件 20 MB，单次 100 MB。</p></div>
           <Button variant="primary" onClick={() => inputRef.current?.click()} disabled={busy}><Upload size={15} />上传文件</Button>
           <input ref={inputRef} className="hidden" type="file" multiple accept=".txt,.md,.markdown,.rst,.log,.json,.csv,.tsv,.yaml,.yml,.html,.htm,.pdf,.docx,.zip" onChange={event => { void upload(Array.from(event.target.files ?? [])); event.currentTarget.value = '' }} />
         </div>
