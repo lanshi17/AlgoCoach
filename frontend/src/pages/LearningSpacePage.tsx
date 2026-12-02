@@ -90,7 +90,7 @@ export default function LearningSpacePage() {
       <section className="mb-3 rounded-panel border border-border bg-surface p-6 sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="max-w-xl">
-            <h2 className="text-balance text-[20px] font-semibold leading-7 tracking-title text-text-primary">今天，从一小段代码开始</h2>
+            <h2 className="text-balance text-xl font-semibold leading-7 tracking-title text-text-primary">今天，从一小段代码开始</h2>
             <p className="mt-1.5 text-body text-text-secondary">先理解，再编码，最后让 Agent 根据你的过程安排下一次练习。</p>
           </div>
           <div className="grid w-full grid-cols-3 gap-0.5 rounded-md bg-surface-muted p-0.5 sm:flex sm:w-auto" role="group" aria-label="学习模式">

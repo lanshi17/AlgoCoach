@@ -12,7 +12,7 @@ type Props = {
 }
 
 const WIDTH: Record<Width, string> = {
-  wide: 'max-w-[1200px]',
+  wide: 'max-w-[1600px]',
   narrow: 'max-w-[880px]',
 }
 
@@ -24,7 +24,7 @@ const WIDTH: Record<Width, string> = {
 export default function PageShell({ title, icon, actions, width = 'wide', children }: Props) {
   return (
     <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-canvas">
-      <div className={`mx-auto w-full px-5 pb-20 pt-7 sm:px-8 ${WIDTH[width]}`}>
+      <div className={`mx-auto flex w-full flex-col px-5 pb-12 pt-7 sm:px-6 ${WIDTH[width]}`}>
         <PageHeader title={title} icon={icon} actions={actions} />
         {children}
       </div>

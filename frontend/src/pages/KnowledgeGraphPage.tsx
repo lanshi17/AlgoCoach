@@ -213,7 +213,7 @@ function MasteryPathCard({ path, onOpenCoach }: { path: MasteryPath; onOpenCoach
       <div className="flex items-start gap-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent"><Route size={18} /></span>
         <div>
-          <h2 className="text-[15px] font-semibold tracking-title text-text-primary">下一步学习路径</h2>
+          <h2 className="text-lg font-semibold tracking-title text-text-primary">下一步学习路径</h2>
           <p className="mt-1 text-meta text-text-secondary">按到期复习与当前掌握度排序，每一步都说明为什么现在做。</p>
         </div>
       </div>

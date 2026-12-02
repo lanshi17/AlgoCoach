@@ -698,7 +698,7 @@ export default function GuidedLearningPage() {
           role={codeFloatingActive ? 'dialog' : undefined}
           aria-label={codeFloatingActive ? '编程题代码浮窗' : undefined}
           className={codeFloatingActive
-            ? 'fixed flex min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-border bg-surface shadow-2xl dark:border-border-dark dark:bg-surface-dark'
+            ? 'fixed flex min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-border bg-surface shadow-modal dark:border-border-dark dark:bg-surface-dark'
             : 'relative flex h-[420px] min-h-0 min-w-0 flex-col min-[1360px]:h-full'}
           style={codeFloatingActive
             ? (codeMaximized

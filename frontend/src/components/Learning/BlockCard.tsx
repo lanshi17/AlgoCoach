@@ -15,7 +15,7 @@ const BLOCK_LABELS: Record<LearningBlockId, string> = {
 export function BlockCard({ id, children, className = '', onRemove }: { id: LearningBlockId; children: React.ReactNode; className?: string; onRemove?: () => void }) {
   return <section className={`flex flex-col rounded-card border border-border bg-surface p-5 sm:p-6 ${className}`} aria-labelledby={`learning-block-${id}`}>
     <div className="mb-4 flex items-center justify-between gap-3">
-      <h2 id={`learning-block-${id}`} className="text-[15px] font-semibold tracking-title text-text-primary">{BLOCK_LABELS[id]}</h2>
+      <h2 id={`learning-block-${id}`} className="text-lg font-semibold tracking-title text-text-primary">{BLOCK_LABELS[id]}</h2>
       {onRemove && (
         <button
           type="button"

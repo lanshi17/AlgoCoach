@@ -27,7 +27,7 @@ const SETTINGS_ITEM: NavItem = { to: '/settings', icon: Settings, label: '设置
 
 function BrandMark() {
   return (
-    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[8px] bg-ink-950 text-canvas">
+    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-ink-950 text-canvas">
       <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
         <path d="M7.4 5.4 3.6 10l3.8 4.6M12.6 5.4 16.4 10l-3.8 4.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         <circle cx="10" cy="10" r="1.4" fill="currentColor" />
@@ -39,9 +39,10 @@ function BrandMark() {
 /**
  * One navigation model, two shapes.
  *
- * Console routes use the 248px labelled rail. The workspace is a dense
- * three-pane surface, so it keeps the 68px icon rail regardless of the stored
- * preference; expanding it there squeezes the editor to an unusable width.
+ * Console routes use the measured 272px labelled rail: canvas background,
+ * 36px pill rows, icon at 8px, and a weight change on hover. The workspace is a
+ * dense three-pane surface, so it keeps the 68px icon rail regardless of the
+ * stored preference; expanding it there squeezes the editor to an unusable width.
  */
 export default function Sidebar() {
   const { pathname } = useLocation()
@@ -55,34 +56,37 @@ export default function Sidebar() {
   const expanded = !compactRoute && sidebarExpanded
 
   const rowClass = (active: boolean) =>
-    `relative flex h-10 items-center rounded-md text-body font-medium transition-colors duration-150
-     ${expanded ? 'w-full gap-3 px-3' : 'mx-auto w-10 justify-center'}
+    `relative flex h-9 w-full items-center rounded-full text-body tracking-cn transition-[background-color,color,font-weight] duration-150
+     ${expanded ? 'pl-10 pr-3' : 'mx-auto w-10 justify-center'}
      ${active
-      ? 'bg-accent-soft text-text-primary'
-      : 'text-text-secondary hover:bg-surface-muted hover:text-text-primary'}`
+      ? 'bg-line-100 font-medium text-text-primary'
+      : 'font-normal text-text-secondary hover:bg-surface-muted hover:font-medium hover:text-text-primary'}`
+
+  const iconClass = (active: boolean) =>
+    `shrink-0 ${expanded ? 'absolute left-2 top-1/2 h-5 w-5 -translate-y-1/2' : 'h-5 w-5'} ${active ? 'text-text-primary' : 'text-text-muted'}`
 
   return (
     <aside
-      className={`hidden h-full shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-200 md:flex
-                  ${expanded ? 'w-[248px]' : 'w-[68px]'}`}
+      className={`hidden h-full shrink-0 flex-col bg-canvas transition-[width] duration-200 md:flex
+                  ${expanded ? 'w-[272px]' : 'w-[68px]'}`}
     >
-      <div className={`flex h-[60px] shrink-0 items-center border-b border-border ${expanded ? 'gap-2.5 px-5' : 'justify-center'}`}>
+      <div className={`flex h-[84px] shrink-0 items-center ${expanded ? 'gap-3 pl-6' : 'justify-center'}`}>
         <BrandMark />
         {expanded && (
           <span className="min-w-0 whitespace-nowrap">
             <span className="block text-body font-semibold tracking-cn text-text-primary">算法练习室</span>
-            <span className="mt-0.5 block font-mono text-[9.5px] uppercase tracking-[0.14em] text-text-muted">AlgoCoach</span>
+            <span className="mt-0.5 block font-mono text-[10px] uppercase tracking-[0.14em] text-text-muted">AlgoCoach</span>
           </span>
         )}
       </div>
 
-      <nav aria-label="主导航" className={`flex flex-1 flex-col py-4 ${expanded ? 'px-3' : 'px-2.5'}`}>
+      <nav aria-label="主导航" className={`flex min-h-0 flex-1 flex-col overflow-y-auto pt-3 ${expanded ? 'px-5' : 'px-2.5'}`}>
         {NAV_GROUPS.map((group, index) => (
           <div key={group.label} className={index ? 'mt-5' : ''}>
             {expanded
-              ? <p className="px-3 pb-1.5 text-label font-medium text-text-muted">{group.label}</p>
-              : index > 0 && <div className="mx-2 mb-3 border-t border-border" />}
-            <div className="flex flex-col gap-0.5">
+              ? <p className="px-3 pb-2 text-meta font-normal tracking-cn text-text-muted">{group.label}</p>
+              : index > 0 && <div className="mx-3 my-[18px] h-px bg-line-200" />}
+            <div className="flex flex-col gap-1">
               {group.items.map(({ to, icon: Icon, label }) => (
                 <NavLink
                   key={to}
@@ -94,8 +98,7 @@ export default function Sidebar() {
                 >
                   {({ isActive }) => (
                     <>
-                      {isActive && <span className="absolute left-0 top-2.5 bottom-2.5 w-[2px] rounded-full bg-accent" />}
-                      <Icon size={18} className={`shrink-0 ${isActive ? 'text-accent' : 'text-text-muted'}`} />
+                      <Icon size={20} strokeWidth={1.5} className={iconClass(isActive)} />
                       {expanded && <span className="min-w-0 truncate">{label}</span>}
                     </>
                   )}
@@ -106,7 +109,7 @@ export default function Sidebar() {
         ))}
 
         <div className="mt-5">
-          {expanded && <p className="px-3 pb-1.5 text-label font-medium text-text-muted">系统</p>}
+          {expanded && <p className="px-3 pb-2 text-meta font-normal tracking-cn text-text-muted">系统</p>}
           <NavLink
             to={SETTINGS_ITEM.to}
             title={expanded ? undefined : SETTINGS_ITEM.label}
@@ -115,8 +118,7 @@ export default function Sidebar() {
           >
             {({ isActive }) => (
               <>
-                {isActive && <span className="absolute left-0 top-2.5 bottom-2.5 w-[2px] rounded-full bg-accent" />}
-                <Settings size={18} className={`shrink-0 ${isActive ? 'text-accent' : 'text-text-muted'}`} />
+                <Settings size={20} strokeWidth={1.5} className={iconClass(isActive)} />
                 {expanded && <span className="min-w-0 truncate">{SETTINGS_ITEM.label}</span>}
               </>
             )}
@@ -124,7 +126,7 @@ export default function Sidebar() {
         </div>
       </nav>
 
-      <div className={`mb-3 flex flex-col gap-0.5 border-t border-border pt-3 ${expanded ? 'px-3' : 'px-2.5'}`}>
+      <div className={`mb-4 flex flex-col gap-1 pt-3 ${expanded ? 'px-5' : 'px-2.5'}`}>
         <button
           type="button"
           onClick={toggleTheme}
@@ -133,8 +135,8 @@ export default function Sidebar() {
           className={`${rowClass(false)} text-left`}
         >
           {theme === 'dark'
-            ? <Sun size={18} className="shrink-0 text-text-muted" />
-            : <Moon size={18} className="shrink-0 text-text-muted" />}
+            ? <Sun size={20} strokeWidth={1.5} className={iconClass(false)} />
+            : <Moon size={20} strokeWidth={1.5} className={iconClass(false)} />}
           {expanded && <span className="truncate">{theme === 'dark' ? '浅色模式' : '深色模式'}</span>}
         </button>
 
@@ -148,8 +150,8 @@ export default function Sidebar() {
             className={`${rowClass(false)} text-left`}
           >
             {sidebarExpanded
-              ? <ChevronLeft size={18} className="shrink-0 text-text-muted" />
-              : <ChevronRight size={18} className="shrink-0 text-text-muted" />}
+              ? <ChevronLeft size={20} strokeWidth={1.5} className={iconClass(false)} />
+              : <ChevronRight size={20} strokeWidth={1.5} className={iconClass(false)} />}
             {expanded && <span className="truncate">收起侧栏</span>}
           </button>
         )}
