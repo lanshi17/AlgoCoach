@@ -30,6 +30,8 @@ Linux x86_64 产物包括 `AppImage` 和 `deb`，构建时会校验 Debian maint
 
 构建后可运行 `npm run verify:linux`，macOS runner 上对应运行 `npm run verify:mac:arm64` 或 `npm run verify:mac:x64`。
 
+没有配置 Apple Developer ID 和公证凭据时，构建产物不具备 Developer ID 签名或公证。macOS 可能拦截从网络下载的应用；本地启动验证不等于 Gatekeeper 验证。
+
 本地开发可运行 `npm run verify:runtime`，它会检查 SPA fallback、本地 API 代理和异常资源路径处理。源码环境中安装 Java 和 Agent 依赖并构建 Gateway 后，可运行 `npm run verify:services`，以临时目录和端口验证 Gateway 到 Agent 的连接以及数据库位置；`npm run verify:conversation` 使用本地模拟模型验证桌面代理到流式对话的链路。
 
 桌面管理的服务使用应用用户数据目录；以前手动启动服务时保存在仓库 `data/` 的数据不会自动迁移。
@@ -38,6 +40,8 @@ Linux x86_64 产物包括 `AppImage` 和 `deb`，构建时会校验 Debian maint
 
 ## 侧车运行环境实验
 
-在目标平台的构建机上安装 uv、Python 3.12 和 JDK，并构建 Gateway 后，运行 `npm run prepare:sidecar`。脚本使用带哈希的 `agent-requirements.lock` 创建独立 Python 环境，再将依赖、Python 运行时、jlink Java 运行时和后端代码写入 `sidecar-stage/`；Python 运行时中的构建机符号链接会被解引用，并断言侧车不指向构建目录之外。构建时会检查运行时和目标架构；默认打包入口会拒绝缺失或架构不匹配的侧车。移动此目录后，通过 `ALGOCOACH_SERVICE_ROOT=/绝对路径/sidecar-stage npm run verify:services` 验证启动。
+在目标平台的构建机上安装 uv、Python 3.12 和带 `jmods` 的 JDK 21（与 CI 一致，推荐 Temurin），并构建 Gateway 后，运行 `npm run prepare:sidecar`。脚本使用带哈希的 `agent-requirements.lock` 创建独立 Python 环境，再将依赖、Python 运行时、jlink Java 运行时和后端代码写入 `sidecar-stage/`；Python 运行时中的构建机符号链接会被解引用，并断言侧车不指向构建目录之外。构建时会检查运行时和目标架构；默认打包入口会拒绝缺失或架构不匹配的侧车。移动此目录后，通过 `ALGOCOACH_SERVICE_ROOT=/绝对路径/sidecar-stage npm run verify:services` 验证启动。
 
-准备侧车后，也可以直接运行 `npm run package:linux:sidecar` 或 `npm run package:mac:sidecar` 构建带侧车的包。Linux x86_64 的目录版、AppImage 解包运行和 deb 解包目录已验证启动、Python 样例运行和关闭后服务退出（`npm run verify:packaged-python`，需要 xvfb-run）；尚未验证 deb 实际安装或真实模型对话；macOS runner 会额外检查 arm64/universal 运行时，解压 zip 后启动其中的 Python / Java 运行时，并确认 Gateway JAR 与侧车路径完整。复习调度和本地练习记录保存在应用用户数据目录的浏览器存储中。发布前仍需在目标架构验证构建环境、依赖来源及完整运行。
+准备侧车后，运行 `npm run package:linux:sidecar` 或 `npm run package:mac:sidecar` 打包。macOS arm64 可用 `npm run verify:mac:sidecar` 检查 ZIP 内的 Python、Java 和 Gateway JAR。
+
+`npm run verify:packaged-python` 在临时用户配置下运行真实桌面窗口：打开学习记录和编码练习、进入专注、运行一个失败和一个通过的 Python 样例、退出并确认侧车关闭。Linux 默认测试解包目录，需要 `xvfb-run`；macOS 默认测试当前架构的解包 `.app`。要验证实际 DMG，从挂载的磁盘映像复制 `.app` 到临时目录，并设置 `ALGOCOACH_DESKTOP_BINARY` 为该副本中的 `Contents/MacOS/算法练习室`。检查不需要真实模型或题库账号。

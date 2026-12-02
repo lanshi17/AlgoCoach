@@ -1,6 +1,6 @@
 // Build a relocatable sidecar from a platform-native standalone Python and JDK.
 // The supplied Python environment must already contain the Agent requirements.
-import { cpSync, existsSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
@@ -14,13 +14,17 @@ const info = JSON.parse(probe.stdout)
 if (info.version[0] !== 3 || info.version[1] !== 12 || !existsSync(join(info.base, 'bin/python3.12')) || !existsSync(join(info.base, 'BUILD'))) throw new Error('需要 python-build-standalone 的 Python 3.12 环境')
 const normalizedArch = value => ({ x86_64: 'x64', amd64: 'x64', AMD64: 'x64', aarch64: 'arm64', arm64: 'arm64' }[value] ?? value)
 if (normalizedArch(info.machine) !== process.arch) throw new Error('Python 架构与构建进程不一致')
-const javaHome = process.env.JAVA_HOME ?? dirname(dirname(realpathSync(spawnSync('which', ['java'], { encoding: 'utf8' }).stdout.trim())))
-const jlink = join(javaHome, 'bin/jlink')
-const jar = join(repo, 'backend/gateway/target/gateway-0.1.0.jar')
-if (!existsSync(jlink) || !existsSync(jar)) throw new Error('需要带 jlink 的 JDK 和已构建的 Gateway JAR')
-const javaInfo = spawnSync(join(javaHome, 'bin/java'), ['-XshowSettings:properties', '-version'], { encoding: 'utf8' })
+const java = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/java') : 'java'
+const javaInfo = spawnSync(java, ['-XshowSettings:properties', '-version'], { encoding: 'utf8' })
+const javaHome = /^\s*java\.home = (.+)$/m.exec(javaInfo.stderr ?? '')?.[1]?.trim()
+if (javaInfo.status !== 0 || !javaHome) throw new Error(`无法读取 Java 运行时：${javaInfo.error?.message ?? javaInfo.stderr}`)
 const javaArch = /os\.arch\s*=\s*(\S+)/.exec(javaInfo.stderr)?.[1]
-if (javaInfo.status !== 0 || normalizedArch(javaArch) !== process.arch) throw new Error('JDK 架构与构建进程不一致')
+if (normalizedArch(javaArch) !== process.arch) throw new Error('JDK 架构与构建进程不一致')
+const jlink = join(javaHome, 'bin/jlink')
+const jmods = join(javaHome, 'jmods')
+if (!existsSync(jlink) || !existsSync(join(jmods, 'java.base.jmod'))) throw new Error(`需要带 jlink 和 jmods 的完整 JDK：${javaHome}`)
+const jar = join(repo, 'backend/gateway/target/gateway-0.1.0.jar')
+if (!existsSync(jar)) throw new Error('缺少 Gateway JAR，请先构建 backend/gateway')
 rmSync(output, { recursive: true, force: true })
 mkdirSync(join(output, 'backend/gateway/target'), { recursive: true })
 mkdirSync(join(output, 'backend/agent'), { recursive: true })
@@ -32,7 +36,7 @@ cpSync(info.base, join(output, 'python'), { recursive: true, dereference: true, 
 cpSync(info.site, join(output, 'site-packages'), { recursive: true, dereference: true, filter })
 cpSync(join(repo, 'backend/agent/app'), join(output, 'backend/agent/app'), { recursive: true, filter })
 cpSync(jar, join(output, 'backend/gateway/target/gateway-0.1.0.jar'))
-const result = spawnSync(jlink, ['--module-path', join(javaHome, 'jmods'), '--add-modules', 'ALL-MODULE-PATH', '--strip-debug', '--no-header-files', '--no-man-pages', '--output', join(output, 'java')], { stdio: 'inherit' })
+const result = spawnSync(jlink, ['--module-path', jmods, '--add-modules', 'ALL-MODULE-PATH', '--strip-debug', '--no-header-files', '--no-man-pages', '--output', join(output, 'java')], { stdio: 'inherit' })
 if (result.status !== 0) throw new Error('jlink 构建失败')
 assertRelocatable(output)
 writeFileSync(join(output, 'platform.json'), JSON.stringify({ platform: process.platform, arch: process.arch }) + '\n')
