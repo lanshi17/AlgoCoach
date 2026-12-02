@@ -49,3 +49,5 @@ Apple Silicon 构建后运行 `npm run verify:mac:arm64` 和 `npm run verify:mac
 准备侧车后，运行 `npm run package:linux:sidecar` 或 `npm run package:mac:sidecar` 打包。macOS arm64 可用 `npm run verify:mac:sidecar` 检查 ZIP 内的 Python、Java 和 Gateway JAR。
 
 `npm run verify:packaged-python` 在临时用户配置下运行真实桌面窗口：打开学习记录和编码练习、进入专注、运行一个失败和一个通过的 Python 样例、退出并确认侧车关闭。Linux 默认测试解包目录，需要 `xvfb-run`；macOS 默认测试当前架构的解包 `.app`。要验证实际 DMG，从挂载的磁盘映像复制 `.app` 到临时目录，并设置 `ALGOCOACH_DESKTOP_BINARY` 为该副本中的 `Contents/MacOS/算法练习室`。检查不需要真实模型或题库账号。
+
+`npm run verify:ui` 在同一临时配置下自动巡检全部页面和本地交互：侧栏路由、学习模式、专注练习、笔记保存与重开、Provider 密钥输入与切换、题库登录字段、主题切换，以及 390px 宽度的横向溢出。截图写入临时目录；有控制台错误会一并列出。

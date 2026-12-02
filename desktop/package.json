@@ -1,6 +1,6 @@
 {
   "name": "algo-coach-desktop",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "算法练习室的 macOS / Linux 桌面壳",
   "author": {
@@ -32,6 +32,7 @@
     "verify:services": "node scripts/verify-services.mjs",
     "verify:conversation": "node scripts/verify-conversation.mjs",
     "verify:packaged-python": "node scripts/verify-packaged-python.mjs",
+    "verify:ui": "node scripts/verify-ui.mjs",
     "package:mac:thin": "npm run build:frontend && npm run prepare-dist && electron-builder --mac --arm64",
     "package:mac:x64:thin": "npm run build:frontend && npm run prepare-dist && electron-builder --mac --x64",
     "package:linux:thin": "npm run build:frontend && npm run prepare-dist && electron-builder --linux --x64",

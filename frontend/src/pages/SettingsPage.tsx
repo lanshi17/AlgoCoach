@@ -402,11 +402,11 @@ export default function SettingsPage() {
                   onChange={event => updateProvider({ maxOutputTokens: Number(event.target.value) })} className={field} />
               </label>
               <p className="text-xs text-text-secondary dark:text-text-dark-secondary sm:col-span-2">请按所选模型的实际限制调整。最大输出会发送给模型服务；上下文窗口用于记录模型容量，不会扩展模型自身能力。</p>
-              {providerDraft.protocol !== 'ollama' && <label className={label}>API key
+              <label className={label}>API key
                 <input aria-label="Provider API key" type="password" autoComplete="off" value={providerDraft.apiKey} onChange={event => updateProvider({ apiKey: event.target.value })}
-                  placeholder="仅保存在当前浏览器会话"
+                  placeholder={providerDraft.protocol === 'ollama' ? '本机 Ollama 可留空，云端 Provider 需填写' : '仅保存在当前浏览器会话'}
                   className={field} />
-              </label>}
+              </label>
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-3">
               {providerDirty
@@ -490,7 +490,7 @@ export default function SettingsPage() {
               <p className="mt-1 text-xs leading-5 text-text-secondary dark:text-text-dark-secondary">两台设备连接同一个同步服务，每 60 秒、页面重新可见或网络恢复时自动交换。服务端需设置 <code className="font-mono">ALGOCOACH_SYNC_TOKEN</code>，并允许当前网页 Origin；令牌只保存在本机浏览器。</p>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 <input aria-label="同步服务地址" value={autoSync.hubUrl} onChange={event => updateAutoSync({ hubUrl: event.target.value })} placeholder="http://192.168.1.10:8080" className={control} />
-                <input aria-label="同步令牌" type="password" autoComplete="off" value={autoSync.token} onChange={event => updateAutoSync({ token: event.target.value })} placeholder="ALGOCOACH_SYNC_TOKEN" className={control} />
+                <input aria-label="同步令牌" type="password" autoComplete="off" value={autoSync.token} onChange={event => { const next = event.target.value; updateAutoSync({ token: next }) }} placeholder="填写同步服务令牌" className={control} />
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Button onClick={() => void runSyncNow()} disabled={autoSyncing || !autoSync.enabled} aria-busy={autoSyncing}>

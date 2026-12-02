@@ -20,8 +20,8 @@ describe('provider setup return path', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-    localStorage.clear()
-    sessionStorage.clear()
+    window.localStorage.clear()
+    window.sessionStorage.clear()
     useAppStore.setState(useAppStore.getInitialState(), true)
     element = document.createElement('div')
     document.body.appendChild(element)
@@ -65,8 +65,8 @@ describe('provider setup return path', () => {
 
     expect(element.querySelector('[data-testid="return-target"]')?.textContent).toBe('chat')
     expect(useAppStore.getState().provider.apiKey).toBe('test-session-key')
-    expect(sessionStorage.getItem('algocoach.provider.apiKey.anthropic')).toBe('test-session-key')
-    expect(localStorage.getItem('algocoach.provider')).not.toContain('test-session-key')
+    expect(window.sessionStorage.getItem('algocoach.provider.apiKey.anthropic')).toBe('test-session-key')
+    expect(window.localStorage.getItem('algocoach.provider')).not.toContain('test-session-key')
   })
 
   it('keeps provider keys isolated when switching presets', async () => {
@@ -105,6 +105,28 @@ describe('provider setup return path', () => {
     expect(element.querySelector<HTMLInputElement>('input[aria-label="Provider API key"]')?.value).toBe('anthropic-key')
   })
 
+  it('offers an API key field for the default local provider', async () => {
+    await act(async () => {
+      root.render(
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <SettingsPage />
+        </MemoryRouter>,
+      )
+    })
+
+    const apiKey = element.querySelector<HTMLInputElement>('input[aria-label="Provider API key"]')!
+    expect(apiKey.placeholder).toContain('Ollama')
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(apiKey, 'local-key')
+      apiKey.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => Array.from(element.querySelectorAll<HTMLButtonElement>('button'))
+      .find(button => button.textContent?.includes('保存 Provider'))!.click())
+
+    expect(useAppStore.getState().provider.apiKey).toBe('local-key')
+    expect(window.sessionStorage.getItem('algocoach.provider.apiKey.ollama')).toBe('local-key')
+  })
+
   it('persists the AI coach switches and style', async () => {
     await act(async () => {
       root.render(
@@ -125,7 +147,7 @@ describe('provider setup return path', () => {
     expect(useAppStore.getState().coachPrefs).toMatchObject({
       autoReview: false, animations: false, coachStyle: 'socratic',
     })
-    expect(JSON.parse(localStorage.getItem('algocoach.coachPrefs')!)).toMatchObject({
+    expect(JSON.parse(window.localStorage.getItem('algocoach.coachPrefs')!)).toMatchObject({
       autoReview: false, animations: false, coachStyle: 'socratic',
     })
     expect(element.querySelector<HTMLButtonElement>('button[aria-label="自动赛后复盘"]')?.getAttribute('aria-checked')).toBe('false')
@@ -216,8 +238,8 @@ describe('provider setup return path', () => {
   })
 
   it('restores a background failure and clears it after a successful sync', async () => {
-    localStorage.setItem('algocoach.autoSync', JSON.stringify({ enabled: true, hubUrl: 'http://hub', token: 'secret' }))
-    localStorage.setItem('algocoach.autoSyncFailure', JSON.stringify({
+    window.localStorage.setItem('algocoach.autoSync', JSON.stringify({ enabled: true, hubUrl: 'http://hub', token: 'secret' }))
+    window.localStorage.setItem('algocoach.autoSyncFailure', JSON.stringify({
       at: '2026-02-05T00:00:00Z',
       message: '同步服务返回 403',
     }))
