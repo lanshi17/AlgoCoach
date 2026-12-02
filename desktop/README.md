@@ -38,9 +38,13 @@ Apple Silicon 构建后运行 `npm run verify:mac:arm64` 和 `npm run verify:mac
 
 默认打包命令会把 Gateway、Agent、Python 和 Java 侧车一起放入安装包；如果只需要前端薄壳，可使用 `package:mac:thin` 或 `package:linux:thin`，安装后需要另行启动后端。
 
+从 v0.2.2 起，完整桌面安装包默认不包含知识库和向量检索组件。在「知识库」点击「安装知识库组件」才会从 PyPI 下载经哈希校验的依赖；安装完成后退出并重新打开应用即可启用。未安装也可使用编码练习、教练对话和关键词记忆。安装不会迁移或删除既有源文件、索引或配置；本地 Embedding 模型首次用于索引时可能另行下载。源码部署和薄壳连接的后端不受此流程影响。
+
 ## 侧车运行环境实验
 
 在目标平台的构建机上安装 uv、Python 3.12 和带 `jmods` 的 JDK 21（与 CI 一致，推荐 Temurin），并构建 Gateway 后，运行 `npm run prepare:sidecar`。脚本使用带哈希的 `agent-requirements.lock` 创建独立 Python 环境，再将依赖、Python 运行时、jlink Java 运行时和后端代码写入 `sidecar-stage/`；Python 运行时中的构建机符号链接会被解引用，并断言侧车不指向构建目录之外。构建时会检查运行时和目标架构；默认打包入口会拒绝缺失或架构不匹配的侧车。移动此目录后，通过 `ALGOCOACH_SERVICE_ROOT=/绝对路径/sidecar-stage npm run verify:services` 验证启动。
+
+侧车只打包运行所需的压缩 Java 镜像，不附带完整 JDK。Python 保留一个 3.12 启动器及相对符号链接，不附带基础发行版的 pip、IDLE 或开发头文件；Agent 锁定依赖不变。macOS 安装包仅保留 Electron 的英文和简体、繁体中文界面资源。
 
 准备侧车后，运行 `npm run package:linux:sidecar` 或 `npm run package:mac:sidecar` 打包。macOS arm64 可用 `npm run verify:mac:sidecar` 检查 ZIP 内的 Python、Java 和 Gateway JAR。
 

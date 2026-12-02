@@ -8,6 +8,49 @@ import { useNavigate } from 'react-router-dom'
 
 const field = 'mt-1 w-full rounded-md border border-border bg-surface-soft px-3 py-2 text-sm dark:border-border-dark dark:bg-surface-dark-soft'
 
+type VectorRuntimeState = 'missing' | 'installing' | 'failed' | 'restart_required' | 'ready'
+type VectorRuntimeProbe = VectorRuntimeState | 'unsupported'
+
+const VECTOR_RUNTIME_ENDPOINT = '/api/desktop/vector-runtime'
+const VECTOR_RUNTIME_POLL_MS = 1000
+const VECTOR_RUNTIME_STATES: Record<VectorRuntimeState, true> = { missing: true, installing: true, failed: true, restart_required: true, ready: true }
+
+function parseVectorRuntimeState(body: string): VectorRuntimeState | null {
+  try {
+    const value = JSON.parse(body) as { state?: unknown } | null
+    const state = value?.state
+    return typeof state === 'string' && VECTOR_RUNTIME_STATES[state as VectorRuntimeState] === true ? state as VectorRuntimeState : null
+  } catch {
+    return null
+  }
+}
+
+async function probeVectorRuntime(): Promise<VectorRuntimeProbe> {
+  try {
+    const response = await window.fetch(VECTOR_RUNTIME_ENDPOINT, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    })
+    if (response.status === 404 || !response.ok) return 'unsupported'
+    const state = parseVectorRuntimeState(await response.text())
+    return state ?? 'unsupported'
+  } catch {
+    return 'unsupported'
+  }
+}
+
+async function requestVectorRuntimeInstall(): Promise<VectorRuntimeState> {
+  const response = await window.fetch(VECTOR_RUNTIME_ENDPOINT, {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+  })
+  if (!response.ok) throw new Error(`vector runtime install failed: ${response.status}`)
+  const state = parseVectorRuntimeState(await response.text())
+  if (!state) throw new Error('vector runtime install returned an invalid state')
+  return state
+}
+
 export default function KnowledgeBasePage() {
   const navigate = useNavigate()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -18,6 +61,10 @@ export default function KnowledgeBasePage() {
   const [error, setError] = useState('')
   const [patterns, setPatterns] = useState<Array<{ id: number; description: string; frequency: number; lastSeen: string }>>([])
   const [memoryError, setMemoryError] = useState('')
+  const [runtimeState, setRuntimeState] = useState<VectorRuntimeProbe | null>(null)
+  const [installBusy, setInstallBusy] = useState(false)
+  const [runtimeError, setRuntimeError] = useState('')
+  const knowledgeLoaded = useRef(false)
 
   const load = async () => {
     setError('')
@@ -30,7 +77,57 @@ export default function KnowledgeBasePage() {
     }
   }
 
-  useEffect(() => { void load(); void agentService.getMemoryPatterns().then(setPatterns).catch(() => setMemoryError('无法读取个性化记忆点。')) }, [])
+  // The runtime probe must precede any knowledge status request: the desktop
+  // endpoint is absent on web, where knowledge behavior stays unchanged.
+  useEffect(() => {
+    let cancelled = false
+    void probeVectorRuntime().then(next => { if (!cancelled) setRuntimeState(next) })
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    if (runtimeState !== 'ready' && runtimeState !== 'unsupported') return
+    if (knowledgeLoaded.current) return
+    knowledgeLoaded.current = true
+    void load()
+  }, [runtimeState])
+
+  useEffect(() => {
+    if (runtimeState !== 'installing') return
+    let cancelled = false
+    let timer = 0
+    const poll = async () => {
+      const next = await probeVectorRuntime()
+      if (cancelled) return
+      if (next === 'unsupported') { setRuntimeState('unsupported'); return }
+      setRuntimeState(next)
+      if (next !== 'installing') setMessage('')
+      else timer = window.setTimeout(() => { void poll() }, VECTOR_RUNTIME_POLL_MS)
+    }
+    timer = window.setTimeout(() => { void poll() }, VECTOR_RUNTIME_POLL_MS)
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [runtimeState])
+
+  useEffect(() => { void agentService.getMemoryPatterns().then(setPatterns).catch(() => setMemoryError('无法读取个性化记忆点。')) }, [])
+
+  const refresh = async () => {
+    setError(''); setMessage('')
+    const next = await probeVectorRuntime()
+    setRuntimeState(next)
+    if (next === 'ready' || next === 'unsupported') { knowledgeLoaded.current = true; await load() }
+  }
+
+  const installRuntime = async () => {
+    if (installBusy) return
+    setInstallBusy(true); setRuntimeError(''); setMessage('')
+    try {
+      const next = await requestVectorRuntimeInstall()
+      setRuntimeState(next)
+      if (next === 'installing') setMessage('正在安装知识库组件，请保持应用开启。')
+    } catch {
+      setRuntimeError('无法启动安装。请保持 AlgoCoach 开启，检查网络后重试。')
+    } finally { setInstallBusy(false) }
+  }
 
   const saveConfig = async () => {
     setBusy(true); setMessage(''); setError('')
@@ -78,16 +175,32 @@ export default function KnowledgeBasePage() {
     finally { setBusy(false) }
   }
 
+  const runtimeReady = runtimeState === 'ready' || runtimeState === 'unsupported'
+
   return (
     <PageShell
       title="知识库"
       icon={<BookOpen size={18} />}
-      actions={<><Button size="sm" onClick={() => navigate('/knowledge/graph')}>掌握度图谱</Button><Button size="sm" onClick={() => void load()} disabled={busy}><RefreshCw size={14} />刷新</Button></>}
+      actions={<><Button size="sm" onClick={() => navigate('/knowledge/graph')}>掌握度图谱</Button><Button size="sm" onClick={() => void refresh()} disabled={busy || installBusy}><RefreshCw size={14} />刷新</Button></>}
     >
       <p className="mb-6 max-w-2xl text-body text-text-secondary">把自己的笔记、题解和课程资料放进 AlgoCoach。源文件保存在 Agent 所在设备。选择远程 embedding 或对话模型时，文本片段可能发送给对应服务。</p>
 
       {error && <div role="alert" className="mb-4 rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-body text-danger">{error}</div>}
       {message && <div role="status" className="mb-4 rounded-md border border-success/30 bg-success/10 px-3 py-2 text-body text-success">{message}</div>}
+
+      {runtimeState === null && <div role="status" className="mb-4 rounded-md border border-border bg-surface px-3 py-2 text-body text-text-muted">正在检查知识库组件…</div>}
+
+      {runtimeState !== null && !runtimeReady && <section className="mb-4 rounded-card border border-border bg-surface p-5" aria-label="知识库组件">
+        <div className="flex items-center gap-2"><Database size={16} className="text-accent" /><h2 className="text-[15px] font-semibold tracking-title text-text-primary">知识库组件</h2></div>
+        {runtimeState === 'missing' && <p className="mt-2 text-body text-text-secondary">此桌面版本按需安装 Chroma/ONNX 组件。安装前，个性化记忆点和本地练习仍可使用；知识库索引与本地向量检索保持停用。</p>}
+        {runtimeState === 'installing' && <p role="status" className="mt-2 text-body text-text-secondary">正在安装知识库组件…请保持 AlgoCoach 开启，安装完成后状态会自动更新。</p>}
+        {runtimeState === 'failed' && <p className="mt-2 text-body text-text-secondary">知识库组件安装失败。请检查网络后重试；已保存的知识库内容不会丢失。</p>}
+        {runtimeState === 'restart_required' && <p className="mt-2 text-body text-text-secondary">知识库组件已安装。请退出 AlgoCoach 后重新打开即可启用知识库；当前练习不会中断。</p>}
+        {runtimeError && <p role="alert" className="mt-2 text-sm text-danger">{runtimeError}</p>}
+        {(runtimeState === 'missing' || runtimeState === 'failed') && <div className="mt-4">
+          <Button variant="primary" onClick={() => void installRuntime()} disabled={installBusy}>{runtimeState === 'failed' ? '重试安装' : '安装知识库组件'}</Button>
+        </div>}
+      </section>}
 
       <section className="mb-4 rounded-card border border-border bg-surface p-5" aria-label="个性化记忆点">
         <h2 className="text-[15px] font-semibold tracking-title text-text-primary">个性化记忆点</h2>
@@ -97,6 +210,7 @@ export default function KnowledgeBasePage() {
         <ul className="mt-3 space-y-2">{patterns.map(pattern => <li key={pattern.id} className="flex items-start justify-between gap-3 text-sm"><span>{pattern.description} <span className="text-xs text-text-muted">· {pattern.frequency} 次</span></span><button type="button" aria-label={`删除记忆点：${pattern.description}`} className="shrink-0 text-danger" onClick={() => { void agentService.deleteMemoryPattern(pattern.id).then(() => setPatterns(current => current.filter(item => item.id !== pattern.id))).catch(() => setMemoryError('删除记忆点失败。')) }}>删除</button></li>)}</ul>
       </section>
 
+      {runtimeReady && <>
       <section className="space-y-4 rounded-card border border-border bg-surface p-5">
         <div className="flex items-center gap-2"><Database size={16} className="text-accent" /><h2 className="text-[15px] font-semibold tracking-title text-text-primary">Embedding 模型</h2></div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -146,6 +260,7 @@ export default function KnowledgeBasePage() {
           </div>)}
         </div>
       </section>
+      </>}
     </PageShell>
   )
 }

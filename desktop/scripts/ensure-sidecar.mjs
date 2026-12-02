@@ -12,6 +12,9 @@ if (manifest.platform !== platform || manifest.arch !== arch) {
 }
 const sidecar = join(root, 'sidecar-stage')
 if (!existsSync(join(sidecar, 'backend/gateway/target/gateway-0.1.0.jar'))) throw new Error('sidecar-stage 缺少 Gateway JAR，请先构建 backend/gateway')
+for (const path of ['vector-runtime/requirements.lock', 'vector-runtime/pip.whl']) {
+  if (!existsSync(join(sidecar, path))) throw new Error(`sidecar-stage 缺少 ${path}；请重新运行 npm run prepare:sidecar`)
+}
 assertRelocatable(sidecar)
 console.log(`sidecar-stage verified: ${manifest.platform}/${manifest.arch}`)
 

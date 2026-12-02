@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startDesktopServer } from './server.mjs'
 import { startLocalServices } from './services.mjs'
+import { createVectorRuntime } from './vector-runtime.mjs'
 
 const DESKTOP_ROOT = fileURLToPath(new URL('.', import.meta.url))
 const ROOT = join(DESKTOP_ROOT, '..')
@@ -13,6 +14,7 @@ const FRONTEND_DIR = join(ROOT, 'frontend')
 let frontendProcess = null
 let desktopServer = null
 let localServices = { stop: async () => {} }
+let vectorRuntime
 let gatewayBaseUrl = process.env.ALGOCOACH_GATEWAY_URL ?? 'http://127.0.0.1:8080'
 
 async function createWindow() {
@@ -21,7 +23,7 @@ async function createWindow() {
   if (isDev) {
     url = await startFrontendDevServer()
   } else {
-    desktopServer ??= await startDesktopServer({ port: 18765, distRoot: join(DESKTOP_ROOT, 'embedded-dist'), gatewayBaseUrl })
+    desktopServer ??= await startDesktopServer({ port: 18765, distRoot: join(DESKTOP_ROOT, 'embedded-dist'), gatewayBaseUrl, vectorRuntime })
     url = desktopServer.url
   }
 
@@ -82,7 +84,9 @@ async function startBundledServices(root) {
   let agentPort = await availablePort()
   while (agentPort === gatewayPort) agentPort = await availablePort()
   gatewayBaseUrl = `http://127.0.0.1:${gatewayPort}`
-  localServices = startLocalServices({ root, dataDir: join(app.getPath('userData'), 'data'), gatewayPort, agentPort, enabled: true })
+  const userData = app.getPath('userData')
+  vectorRuntime = createVectorRuntime({ root, userData })
+  localServices = startLocalServices({ root, dataDir: join(userData, 'data'), gatewayPort, agentPort, enabled: true, vectorPackages: vectorRuntime.activePath })
   if (localServices.processes.length !== 2) throw new Error('桌面应用的后端运行文件不完整。')
   await waitForUrl(`${gatewayBaseUrl}/api/agent/memory/profile`, 60000)
 }
@@ -122,6 +126,7 @@ if (hasInstanceLock) app.whenReady().then(async () => {
   console.error('[desktop] 启动失败', error)
   dialog.showErrorBox('算法练习室启动失败', String(error?.message ?? error))
   frontendProcess?.kill()
+  await vectorRuntime?.stop()
   await desktopServer?.close()
   await localServices.stop()
   app.exit(1)
@@ -136,6 +141,7 @@ app.on('before-quit', async event => {
     event.preventDefault()
     frontendProcess?.kill()
     frontendProcess = null
+    await vectorRuntime?.stop()
     await desktopServer?.close()
     await localServices.stop()
     localServices = { stop: async () => {} }

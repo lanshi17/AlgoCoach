@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url'
  * auto-started by default: packaged installs may opt in with
  * ALGOCOACH_AUTOSTART_SERVICES=1, while developers can keep using Docker.
  */
-export function startLocalServices({ root = process.cwd(), dataDir = join(root, 'data'), gatewayPort = 8080, agentPort = 8000, enabled = process.env.ALGOCOACH_AUTOSTART_SERVICES === '1' } = {}) {
+export function startLocalServices({ root = process.cwd(), dataDir = join(root, 'data'), gatewayPort = 8080, agentPort = 8000, enabled = process.env.ALGOCOACH_AUTOSTART_SERVICES === '1', vectorPackages } = {}) {
   if (!enabled) return { processes: [], stop: async () => {} }
 
   mkdirSync(dataDir, { recursive: true })
@@ -37,8 +37,10 @@ export function startLocalServices({ root = process.cwd(), dataDir = join(root, 
   const java = sidecar ? join(root, 'java', 'bin', 'java') : 'java'
   if (sidecar) {
     env.PYTHONHOME = join(root, 'python')
-    env.PYTHONPATH = join(root, 'site-packages')
+    env.PYTHONPATH = vectorPackages ? [join(root, 'site-packages'), vectorPackages].join(delimiter) : join(root, 'site-packages')
+    if (!vectorPackages && existsSync(join(root, 'vector-runtime', 'requirements.lock'))) env.REME_VECTOR_ENABLED = 'false'
     env.PYTHONDONTWRITEBYTECODE = '1'
+    env.PYTHONNOUSERSITE = '1'
   }
   const agentRoot = join(root, 'backend', 'agent')
 

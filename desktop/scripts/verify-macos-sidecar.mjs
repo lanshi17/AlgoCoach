@@ -39,14 +39,16 @@ try {
   const gateway = findFile(appRoot, path => path.endsWith(join('backend', 'gateway', 'target', 'gateway-0.1.0.jar')))
   if (!python || !java || !gateway) throw new Error('macOS zip 解压后没有找到完整 sidecar（Python、Java 或 Gateway JAR）')
   const sidecar = python.slice(0, -join('python', 'bin', 'python3.12').length - 1)
-  for (const file of [python, java, gateway]) {
-    if (!existsSync(file)) throw new Error(`macOS zip 解压后缺少：${file.slice(appRoot.length + 1)}`)
+  for (const file of ['vector-runtime/requirements.lock', 'vector-runtime/pip.whl']) {
+    if (!statSize(join(sidecar, file))) throw new Error(`macOS zip 内缺少安装组件：${file}`)
   }
-  const pythonProbe = spawnSync(python, ['-c', `
-import platform, sys, zipfile
+  const pythonProbe = spawnSync(python, ['-s', '-P', '-c', `
+import importlib.util, platform, sys, zipfile
 
 if platform.machine() not in ('arm64', 'aarch64'):
     sys.exit('打包 Python 不是 arm64')
+if any(importlib.util.find_spec(name) for name in ('chromadb', 'onnxruntime')):
+    sys.exit('基础包不应内置 Chroma 或 ONNX')
 with zipfile.ZipFile(sys.argv[1]) as gateway:
     resolvers = [name for name in gateway.namelist()
                  if name.startswith('BOOT-INF/lib/netty-resolver-dns-native-macos-')]

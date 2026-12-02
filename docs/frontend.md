@@ -159,6 +159,7 @@ frontend/
 - `/` 与未知路径默认重定向至 `/home`（学习空间）。
 - `/progress` 使用 Agent 本地 profile 数据，`/knowledge/graph` 使用 profile 与掌握路径数据；`/settings` 提供偏好设置，`/settings/platforms` 是 LeetCode / AcWing / 杭电 HDU 三平台登录态的统一入口。
 - `/knowledge/library` 提供用户知识库管理：选择本地 ONNX 或 OpenAI-compatible embedding、上传 TXT/Markdown/JSON/CSV/HTML/PDF/DOCX/ZIP、重建索引和删除源文件。
+- 仅完整桌面版会显示「安装知识库组件」入口；首次安装需联网，完成后重启启用。等待安装期间保留个性化记忆面板，不发起知识库索引请求；普通网页部署继续使用后端现有知识库。
 - AppShell 启动时只检查 Java Gateway（探测超时后进入离线态）；网关不可用时保留完整桌面工作区并显示重试入口，本地练习本仍可打开。LeetCode 未登录不会阻挡工作区，题库请求失败时在题目面板内显示中文错误并提供登录设置入口。
 
 ### 3.3 Header.tsx

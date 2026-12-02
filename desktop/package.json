@@ -1,6 +1,6 @@
 {
   "name": "algo-coach-desktop",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "算法练习室的 macOS / Linux 桌面壳",
   "author": {
@@ -51,11 +51,13 @@
       "main.mjs",
       "server.mjs",
       "services.mjs",
+      "vector-runtime.mjs",
       "package.json",
       "embedded-dist/**/*"
     ],
     "mac": {
       "category": "public.app-category.developer-tools",
+      "electronLanguages": ["en", "zh"],
       "target": [
         "dmg",
         "zip"

@@ -22,12 +22,28 @@ const MIME_TYPES = {
   '.ttf': 'font/ttf',
 }
 
-export function startDesktopServer({ port = 0, distRoot = FRONTEND_DIST, gatewayBaseUrl = process.env.ALGOCOACH_GATEWAY_URL ?? 'http://127.0.0.1:8080' } = {}) {
+export function startDesktopServer({ port = 0, distRoot = FRONTEND_DIST, gatewayBaseUrl = process.env.ALGOCOACH_GATEWAY_URL ?? 'http://127.0.0.1:8080', vectorRuntime } = {}) {
   const gateway = new URL(gatewayBaseUrl)
   const server = http.createServer((request, response) => {
     if (!isAllowedRequest(request, server.address())) {
       response.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' })
       response.end('请求来源不被允许')
+      return
+    }
+    if (request.url === '/api/desktop/vector-runtime') {
+      if (!vectorRuntime) { response.writeHead(404).end(); return }
+      if (request.method !== 'GET' && request.method !== 'POST') {
+        response.writeHead(405, { allow: 'GET, POST' }).end()
+        return
+      }
+      if (request.method === 'POST') vectorRuntime.start()
+      response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      response.end(JSON.stringify(vectorRuntime.status()))
+      return
+    }
+    if (vectorRuntime && !vectorRuntime.activePath && request.url?.startsWith('/api/agent/knowledge/')) {
+      response.writeHead(503, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ message: '请先安装知识库组件，然后退出并重新打开应用。' }))
       return
     }
     if (request.url?.startsWith('/api') || request.url?.startsWith('/animations')) {
