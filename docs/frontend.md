@@ -120,7 +120,7 @@ frontend/
 **形状与字号**：
 - 控件 8px 圆角，容器 12px（`rounded-card`），大面板 16px（`rounded-panel`）；只有难度与状态标签保留全圆角。
 - 浅色 `text-muted` 对画布/白面保持 ≥4.5:1；Monaco 的 paper/ink 主题镜像 `--code-*` 色值，不单独维护旧强调色。
-- 字号 token：`display` 28、`page` 22、`section` 13、`body` 13.5、`meta` 12、`label` 10.5（拉丁大写标签）；数字使用 `tabular-nums`。
+- 字号 token：`display` 28、`page` 22、`section` 13、`body` 13.5、`meta` 12、`label` 10.5（拉丁大写标签）；`PageHeader` 标题使用 measured 页标题 28/36（weight 600、tracking 0.01em）；数字使用 `tabular-nums`。
 - 强调色只用于当前状态、链接和焦点；主操作按钮统一为 `bg-ink-950 text-canvas`，悬停转 accent。
 
 **页面骨架**：
@@ -129,6 +129,15 @@ frontend/
 - 编码工作区不使用 `PageShell`：它由 60px `Header`、36px 布局条和三栏画布组成，见 3.1。
 - 引导式学习页只在 `>=1360px` 启用三栏网格；更窄时大纲、教练、代码区纵向堆叠并由整页滚动。窗口变窄只收缩渲染宽度，不写回保存的栏宽；恢复宽屏后仍使用学习者保存的三栏宽度。
 - 移动端 (`<md`) 使用 56px 六项底部标签栏；页面留白降为 20px，可点击操作至少 44px 高，回到桌面断点后恢复 32/36px 的紧凑尺寸。
+
+**教学工作台（2026-12 redesign）**：学习首页、内置课程、学习记录、知识图谱和引导页共用一套 measured console token，值集中在 `index.css` 的 `--teach-*` 变量（浅色 canvas `#F9FAFD`、surface `#FFFFFF`、hairline `#E6E9EF`、accent `#5B58FF`、success `#0DA740`、danger `#D92D20`；暗色沿用现有 desk 深色值）。Tailwind 暴露 `teach-*` 颜色、`rounded-teach-card`（18px）、`rounded-teach-section`（24px）和 `shadow-teach-hover`；`.teach-surface` / `.teach-section` / `.teach-card-hover` 只允许 hover 改变颜色、边框与阴影，不使用 `transition: all`。这些 token 不重绘三栏工作区、Monaco 或图布局。
+
+- `frontend/src/components/Teaching/` 是这组页面的唯一展示层：`LearningNextAction`、`LearningProgressSummary`、`ReviewDueCard`、`QuickEntryGrid`、`TeachingPageFrame`、`LessonProgressRail`、`LessonStepHeader`、`EvidencePanel`、`AttemptHistory`、`EvidenceStatusBadge`、`RelationEvidenceCard`。组件只接收页面传入的纯快照，不重新计算 BFS、调度、复习到期或复习调度。
+- 学习首页只有一个主操作；进度摘要、快速入口和到期复习卡都是次级操作。首页不复制题目草稿、聊天或复习记录。
+- 课程页桌面为左侧步骤 rail + 右侧实验/证据栏，`<1280px` 时 rail 变成顶部横向进度条；步骤 rail 不是链接，仍由已保存尝试决定能否进入下一步。
+- 证据面板把「已保存作答」「提示/解析」「课程完成」拆成三个独立事实；完成课程不会被表述为判题通过或无提示证据。
+- 关系卡的状态文字、图标和理由全部来自 `deriveRelationEvidence`；`暂无可用记录`、`已接触`、`有提示`、`有独立证据`、`待复习` 不得互相替代。
+- `/learning/dashboard` 页标题为「学习记录」，仍保留原任务板、笔记、复习队列和「继续内置课程」入口。
 
 ### 3.1 AppShell.tsx
 
@@ -168,7 +177,7 @@ frontend/
 **内部状态**：
 - 从 store 读取 `sidebarExpanded`、`toggleSidebar`、`theme`、`toggleTheme`
 - 顶部品牌区：墨色方块标志 + 「算法练习室 / AlgoCoach」字标；折叠时只留标志
-- 导航分组：训练（学习、编码练习）、档案（刷题进度、知识图谱、学习笔记）、系统（设置）；`/learning/lesson/*` 与 `/learning/guided` 高亮「学习」，不新增顶层入口
+- 导航分组：训练（学习、编码练习）、档案（刷题进度、知识图谱、学习笔记）、系统（设置）；`/learning/*`（课程、引导、学习记录）统一高亮「学习」，不新增顶层入口。侧栏与移动标签栏共享 `navRoutes.ts` 的 `isNavActive` 规则并输出 `aria-current="page"`
 
 **关键逻辑**：
 - 折叠 `68px`、展开 `248px`，`transition-[width] duration-200`；`/workspace` 强制 68px 且隐藏展开按钮
