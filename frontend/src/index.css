@@ -44,6 +44,22 @@
     --success-rgb: 20 128 74;
     --warning-rgb: 154 100 0;
     --danger-rgb: 192 57 43;
+
+    /* Teaching workbench: measured console language. Scoped tokens so the
+       learning pages can use the 18/24px shapes without re-drawing the
+       workspace panels, Monaco or the graph canvas. */
+    --teach-canvas-rgb: 249 250 253;
+    --teach-surface-rgb: 255 255 255;
+    --teach-hairline-rgb: 230 233 239;
+    --teach-divider-rgb: 222 226 233;
+    --teach-outline-rgb: 209 215 226;
+    --teach-ink-rgb: 17 19 23;
+    --teach-ink-2-rgb: 83 91 107;
+    --teach-ink-3-rgb: 112 120 137;
+    --teach-accent-rgb: 91 88 255;
+    --teach-success-rgb: 13 167 64;
+    --teach-danger-rgb: 217 45 32;
+    --teach-hover-shadow: 0 12px 28px rgb(11 12 15 / 0.042);
   }
 
   :root.dark {
@@ -68,6 +84,19 @@
     --success-rgb: 74 190 125;
     --warning-rgb: 224 168 70;
     --danger-rgb: 240 124 110;
+
+    --teach-canvas-rgb: 11 12 14;
+    --teach-surface-rgb: 18 20 23;
+    --teach-hairline-rgb: 41 45 51;
+    --teach-divider-rgb: 52 57 64;
+    --teach-outline-rgb: 68 74 82;
+    --teach-ink-rgb: 245 246 248;
+    --teach-ink-2-rgb: 166 173 184;
+    --teach-ink-3-rgb: 124 131 141;
+    --teach-accent-rgb: 154 150 255;
+    --teach-success-rgb: 74 190 125;
+    --teach-danger-rgb: 240 124 110;
+    --teach-hover-shadow: 0 12px 28px rgb(0 0 0 / 0.4);
   }
 
   html { height: 100%; }
@@ -129,6 +158,35 @@
   }
   .panel {
     @apply rounded-panel border border-border bg-surface;
+  }
+
+  /* Teaching workbench furniture. One hairline surface, no resting shadow;
+     hover only lifts the border and the measured soft shadow. */
+  .teach-surface {
+    @apply rounded-teach-card border border-teach-hairline bg-teach-surface;
+  }
+  .teach-section {
+    @apply rounded-teach-section border border-teach-hairline bg-teach-surface;
+  }
+  .teach-page-title {
+    @apply text-[28px] font-semibold leading-9 tracking-[0.01em] text-teach-ink;
+  }
+  .teach-section-title {
+    @apply text-[20px] font-semibold leading-[30px] tracking-[0.025em] text-teach-ink;
+  }
+  .teach-body {
+    @apply text-[14px] leading-5 tracking-[0.4px] text-teach-ink-2;
+  }
+  .teach-link {
+    @apply rounded-[4px] text-teach-accent hover:underline;
+  }
+  .teach-card-hover {
+    transition-property: color, background-color, border-color, transform, box-shadow, opacity;
+    transition-duration: 150ms;
+    transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+  .teach-card-hover:hover {
+    box-shadow: var(--teach-hover-shadow);
   }
 
   /* Graph nodes are SVG buttons; the ring belongs on the circle, not the group. */

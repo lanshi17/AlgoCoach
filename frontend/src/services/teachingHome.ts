@@ -4,8 +4,8 @@ import {
   dueTeachingReviews, readTeachingRecord, type TeachingRecord,
 } from './teachingSession'
 import { peekGuidedSession } from './guidedSession'
-import { findTeachingLesson, nextLessonFor, normalizeLessonProgress } from '@/features/teaching/courses'
-import { teachingReviewReason } from '@/features/teaching/relations'
+import { findTeachingLesson, nextLessonFor, normalizeLessonProgress, stepIndex, TEACHING_LESSONS } from '@/features/teaching/courses'
+import { findTeachingRelation, teachingReviewReason } from '@/features/teaching/relations'
 
 export interface LearningLessonCandidate {
   lessonId: string
@@ -28,6 +28,20 @@ export interface LearningDueCard {
   reason: string
 }
 
+/** Presentation snapshot for the home progress summary; no storage of its own. */
+export interface LearningProgressSnapshot {
+  lessonId: string | null
+  lessonTitle: string | null
+  stepTitle: string | null
+  stepIndex: number
+  stepTotal: number
+  /** Saved first/latest attempts, counted per stored record. */
+  savedEvidence: number
+  completedLessons: number
+  totalLessons: number
+  nextReview: { cardId: string; lessonId: string; title: string; due: string; dueNow: boolean } | null
+}
+
 export interface LearningProblemState {
   key: string
   title: string
@@ -47,6 +61,8 @@ export interface LearningActionInput {
   teachingReadable: boolean
   introSeen: boolean
   nextLesson: { lessonId: string; title: string } | null
+  /** Optional so selector tests can build the minimum input they exercise. */
+  progress?: LearningProgressSnapshot | null
 }
 
 export type LearningActionKind =
@@ -87,14 +103,7 @@ export function selectLearningAction(input: LearningActionInput): LearningAction
     }
   }
 
-  const unfinished = [...input.lessons]
-    .filter(lesson => findTeachingLesson(lesson.lessonId) !== null)
-    .sort((a, b) => {
-      const left = Date.parse(a.updatedAt)
-      const right = Date.parse(b.updatedAt)
-      return (Number.isFinite(right) ? right : 0) - (Number.isFinite(left) ? left : 0)
-        || a.lessonId.localeCompare(b.lessonId)
-    })[0]
+  const unfinished = mostRecentUnfinishedLesson(input.lessons)
   if (unfinished) {
     return {
       kind: 'resume-lesson',
@@ -187,6 +196,59 @@ export function selectLearningAction(input: LearningActionInput): LearningAction
   }
 }
 
+function mostRecentUnfinishedLesson(lessons: readonly LearningLessonCandidate[]): LearningLessonCandidate | undefined {
+  return lessons
+    .filter(lesson => findTeachingLesson(lesson.lessonId) !== null)
+    .sort((a, b) => {
+      const left = Date.parse(a.updatedAt)
+      const right = Date.parse(b.updatedAt)
+      return (Number.isFinite(right) ? right : 0) - (Number.isFinite(left) ? left : 0)
+        || a.lessonId.localeCompare(b.lessonId)
+    })[0]
+}
+
+function buildLearningProgress(
+  record: TeachingRecord | null,
+  lessons: readonly LearningLessonCandidate[],
+  now: Date,
+): LearningProgressSnapshot {
+  const current = mostRecentUnfinishedLesson(lessons)
+  const lesson = current ? findTeachingLesson(current.lessonId) : null
+  const currentStepIndex = lesson && current ? stepIndex(lesson, current.stepId) : 0
+  const savedEvidence = record
+    ? Object.values(record.lessons).reduce((total, progress) => total
+      + Object.values(progress.attemptsByStep).reduce((count, attempts) => count + (attempts.latest ? 2 : 1), 0), 0)
+    : 0
+  const completedLessons = record
+    ? Object.entries(record.lessons).filter(([lessonId, progress]) => normalizeLessonProgress(lessonId, progress)?.completed).length
+    : 0
+  const next = record
+    ? Object.entries(record.reviewCards)
+      .filter(([, state]) => findTeachingLesson(state.lessonId) !== null)
+      .sort((a, b) => Date.parse(a[1].card.due) - Date.parse(b[1].card.due) || a[0].localeCompare(b[0]))[0]
+    : undefined
+  const nextReview = next
+    ? {
+      cardId: next[0],
+      lessonId: next[1].lessonId,
+      title: findTeachingRelation(next[1].relationId)?.title ?? findTeachingLesson(next[1].lessonId)?.title ?? '课程关系复习',
+      due: next[1].card.due,
+      dueNow: Date.parse(next[1].card.due) <= now.getTime(),
+    }
+    : null
+  return {
+    lessonId: current?.lessonId ?? null,
+    lessonTitle: lesson?.title ?? null,
+    stepTitle: lesson && current ? (lesson.steps[currentStepIndex]?.title ?? null) : null,
+    stepIndex: currentStepIndex,
+    stepTotal: lesson?.steps.length ?? 0,
+    savedEvidence,
+    completedLessons,
+    totalLessons: TEACHING_LESSONS.length,
+    nextReview,
+  }
+}
+
 function learningProblemKey(problem: { platform: string; platformId: string }): string {
   return `${problem.platform}:${problem.platformId}`
 }
@@ -253,5 +315,6 @@ export function buildLearningActionInput(now: Date): LearningActionInput {
     teachingReadable: read.status !== 'unreadable',
     introSeen: Boolean(record && Object.keys(record.lessons).some(lessonId => findTeachingLesson(lessonId) !== null)),
     nextLesson,
+    progress: buildLearningProgress(record, lessons, now),
   }
 }

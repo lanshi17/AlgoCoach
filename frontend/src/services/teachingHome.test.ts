@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildLearningActionInput, selectLearningAction, type LearningActionInput } from './teachingHome'
-import { commitTeachingRecord } from './teachingSession'
+import { commitTeachingRecord, ensureTeachingReviewCard, recordStepAttempt } from './teachingSession'
 
 const NOW = new Date('2026-01-01T00:00:00.000Z')
 
@@ -167,5 +167,47 @@ describe('buildLearningActionInput progress normalization', () => {
     const built = buildLearningActionInput(NOW)
     expect(built.lessons).toEqual([])
     expect(built.introSeen).toBe(false)
+  })
+})
+
+describe('buildLearningActionInput progress snapshot', () => {
+  it('summarises the current step, saved evidence and the next review card', () => {
+    const created = commitTeachingRecord(record => {
+      const lesson = {
+        contentVersion: 2, stepId: 'word-transfer', status: 'in_progress' as const,
+        updatedAt: NOW.toISOString(), draft: {}, attemptsByStep: {},
+      }
+      const recorded = recordStepAttempt(lesson, {
+        lessonId: 'bfs-foundations', stepId: 'maze-predict', kind: 'prediction',
+        outcome: 'not_matched', assistance: 'none', answer: ['1,2'], at: NOW.toISOString(),
+      })
+      return ensureTeachingReviewCard({
+        ...record,
+        lessons: { ...record.lessons, 'bfs-foundations': { ...recorded.lesson, stepId: 'word-transfer' } },
+      }, {
+        lessonId: 'bfs-foundations', relationId: 'bfs-equal-cost-shortest-path',
+        variantId: 'weighted-sxt', now: NOW,
+      })
+    })
+    expect(created.ok).toBe(true)
+    const built = buildLearningActionInput(NOW)
+    expect(built.progress).toMatchObject({
+      lessonId: 'bfs-foundations',
+      lessonTitle: '一层一层地找最近',
+      stepTitle: '迁移：单词变换',
+      stepIndex: 2,
+      stepTotal: 5,
+      savedEvidence: 1,
+      completedLessons: 0,
+      totalLessons: 2,
+      nextReview: { title: 'BFS 只在等正代价时等于最短路', dueNow: false },
+    })
+  })
+
+  it('keeps an unreadable record out of the progress summary', () => {
+    localStorage.setItem('algocoach.teaching', '{broken')
+    const built = buildLearningActionInput(NOW)
+    expect(built.teachingReadable).toBe(false)
+    expect(built.progress).toMatchObject({ lessonId: null, savedEvidence: 0, completedLessons: 0 })
   })
 })

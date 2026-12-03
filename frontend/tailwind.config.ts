@@ -55,6 +55,21 @@ export default {
         warning: 'rgb(var(--warning-rgb) / <alpha-value>)',
         danger: 'rgb(var(--danger-rgb) / <alpha-value>)',
         focus: 'rgb(var(--accent-rgb) / <alpha-value>)',
+        teach: {
+          canvas: 'rgb(var(--teach-canvas-rgb) / <alpha-value>)',
+          surface: 'rgb(var(--teach-surface-rgb) / <alpha-value>)',
+          hairline: 'rgb(var(--teach-hairline-rgb) / <alpha-value>)',
+          divider: 'rgb(var(--teach-divider-rgb) / <alpha-value>)',
+          outline: 'rgb(var(--teach-outline-rgb) / <alpha-value>)',
+          ink: {
+            DEFAULT: 'rgb(var(--teach-ink-rgb) / <alpha-value>)',
+            2: 'rgb(var(--teach-ink-2-rgb) / <alpha-value>)',
+            3: 'rgb(var(--teach-ink-3-rgb) / <alpha-value>)',
+          },
+          accent: 'rgb(var(--teach-accent-rgb) / <alpha-value>)',
+          success: 'rgb(var(--teach-success-rgb) / <alpha-value>)',
+          danger: 'rgb(var(--teach-danger-rgb) / <alpha-value>)',
+        },
       },
       fontFamily: {
         sans: ['Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'system-ui', 'sans-serif'],
@@ -79,6 +94,8 @@ export default {
         '2xl': '18px',
         card: '12px',
         panel: '16px',
+        'teach-card': '18px',
+        'teach-section': '24px',
         pill: '999px',
         tip: '6px',
         full: '999px',
@@ -88,6 +105,7 @@ export default {
         light: '0 1px 2px rgb(9 11 14 / 0.05)',
         modal: '0 18px 44px rgb(9 11 14 / 0.16), 0 2px 6px rgb(9 11 14 / 0.06)',
         glow: '0 0 0 3px rgb(var(--accent-rgb) / 0.14)',
+        'teach-hover': 'var(--teach-hover-shadow)',
       },
       animation: {
         'fade-in': 'fadeIn 0.2s ease-out',
