@@ -9,7 +9,7 @@ const NAV_GROUPS: ReadonlyArray<{ label: string; items: ReadonlyArray<NavItem> }
   {
     label: '训练',
     items: [
-      { to: '/home', icon: LayoutDashboard, label: '学习空间' },
+      { to: '/home', icon: LayoutDashboard, label: '学习' },
       { to: '/workspace', icon: Code2, label: '编码练习' },
     ],
   },
@@ -53,6 +53,8 @@ export default function Sidebar() {
   })))
   const compactRoute = pathname.startsWith('/workspace')
   const expanded = !compactRoute && sidebarExpanded
+  // Lesson and guided routes belong to the learning area without a new top-level entry.
+  const learningRoute = pathname === '/home' || pathname.startsWith('/learning/lesson') || pathname.startsWith('/learning/guided')
 
   const rowClass = (active: boolean) =>
     `relative flex h-10 items-center rounded-md text-body font-medium transition-colors duration-150
@@ -90,15 +92,18 @@ export default function Sidebar() {
                   end={to === '/home'}
                   title={expanded ? undefined : label}
                   aria-label={expanded ? undefined : label}
-                  className={({ isActive }) => rowClass(isActive)}
+                  className={({ isActive }) => rowClass(to === '/home' ? learningRoute : isActive)}
                 >
-                  {({ isActive }) => (
-                    <>
-                      {isActive && <span className="absolute left-0 top-2.5 bottom-2.5 w-[2px] rounded-full bg-accent" />}
-                      <Icon size={18} className={`shrink-0 ${isActive ? 'text-accent' : 'text-text-muted'}`} />
-                      {expanded && <span className="min-w-0 truncate">{label}</span>}
-                    </>
-                  )}
+                  {({ isActive: navActive }) => {
+                    const active = to === '/home' ? learningRoute : navActive
+                    return (
+                      <>
+                        {active && <span className="absolute left-0 top-2.5 bottom-2.5 w-[2px] rounded-full bg-accent" />}
+                        <Icon size={18} className={`shrink-0 ${active ? 'text-accent' : 'text-text-muted'}`} />
+                        {expanded && <span className="min-w-0 truncate">{label}</span>}
+                      </>
+                    )
+                  }}
                 </NavLink>
               ))}
             </div>

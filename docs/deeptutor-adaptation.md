@@ -6,7 +6,7 @@ AlgoCoach 参考 [HKUDS/DeepTutor](https://github.com/HKUDS/DeepTutor) 的公开
 
 | DeepTutor | AlgoCoach 当前实现 | 适配说明 |
 | --- | --- | --- |
-| Workspace | `/home` 分阶段学习对话 + `/workspace` 算法练习 | 学习进度按当前浏览器会话和 workspace 保存；原学习记录与模块入口位于 `/learning/dashboard` |
+| Workspace | `/home` 学习首页 + `/learning/lesson/:lessonId` 内置课程 + `/learning/guided` 分阶段学习对话 + `/workspace` 算法练习 | 首页只选择一个本地下一步；学习进度按当前浏览器会话和 workspace 保存；原学习记录与模块入口位于 `/learning/dashboard` |
 | TurnApplicationService / TurnEngine | `agentService.chatStream` → Gateway → Python Agent → 本地 `agent_turns` ledger | 每个 turn 有稳定 ID、事件序号和 completed/failed 状态；已完成 turn 可通过 replay API 恢复，不重复调用模型 |
 | Capability | `PREP` / `IDLE` → `chat`，`FOCUS` → `practice`，`REVIEW` → `review`；知识图谱的「让导师带我走」→ 下一次 `PREP` / `IDLE` 对话使用 `mastery_path`（只生效一次，发出请求时即消费，失败后需重新点击）；题目面板的「拆解思路」→ 下一次 `PREP` / `IDLE` 对话使用 `deep_solve` 并预填拆解提示 | 前后端共享有界 registry；能力会进入请求校验和 system prompt，Agent 仍按现有训练阶段执行 |
 | ToolRegistry | AgentScope tools、知识库检索、记忆工具、题库和动画工具 | 工具继续由 Python Agent 注册，前端不直接调用模型或工具 |
@@ -15,6 +15,12 @@ AlgoCoach 参考 [HKUDS/DeepTutor](https://github.com/HKUDS/DeepTutor) 的公开
 | Knowledge Center | `KnowledgeBasePage` 与本地知识库索引 | 资料文件和索引按 workspace 隔离，embedding Provider 配置在本机共享 |
 | Learning Notebook | `/notebook` 学习笔记页 + 复盘队列 | 用户笔记与 AI 笔记分开；支持生成预览、保存、删除，并按 workspace key 存储 |
 | Task Board / Calendar | `/learning/dashboard` 的本周计划和本地任务板 | 任务按「待办 → 进行中 → 完成」推进，完成后可归档并恢复，以 workspace key 持久化；支持拖拽排序、方向键移动和最多 500 字的卡片备注，更完整的跨设备 calendar 留作后续 |
+
+## 内置教学课程
+
+`/learning/lesson/bfs-foundations` 是可离线完成的第一个主题：先预测 3×3 迷宫中恰好两步可达的格子，再沿队列逐步观察分层、做单词变换迁移题、区分最少边数与最低代价，最后收束。`/learning/lesson/round-robin` 用同一课程页和步进控件复现时间片轮转的片段、首次响应与切换次数。
+
+课程状态写在浏览器本地 `workspaceStorageKey('algocoach.teaching')`（`CONTRACT-teaching-local-v1`），只保存结构化预测、实验参数、首答/最后一答和到期复习卡；自由解释、每一帧和动画播放状态不落盘。课程完成会为对应关系创建一张复习卡，到期后先作答再用现有四级自评推进。课程原始作答不写入 Agent 记忆、掌握度或旧版工作区导出；知识图谱的「我的学习关系」区只从课程事件派生证据，不把共现关系或掌握分当作已掌握。
 
 ## 引导式学习
 

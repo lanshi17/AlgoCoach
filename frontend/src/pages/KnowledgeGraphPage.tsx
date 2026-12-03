@@ -3,6 +3,8 @@ import { AlertCircle, ArrowRight, BarChart3, BookOpen, Clock3, Loader2, RefreshC
 import { useNavigate } from 'react-router-dom'
 import { agentService } from '@/services/agentService'
 import { queueCapabilityHandoff } from '@/services/deepTutorCapabilities'
+import { readTeachingRecord, subscribeTeachingStorage } from '@/services/teachingSession'
+import { deriveRelationEvidence } from '@/features/teaching/relations'
 import Button from '@/components/Common/Button'
 import PageShell from '@/components/Common/PageShell'
 import Segmented from '@/components/Common/Segmented'
@@ -20,6 +22,8 @@ export default function KnowledgeGraphPage() {
   const svgRef = useRef<SVGSVGElement>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [teaching, setTeaching] = useState(() => readTeachingRecord())
+  const [reviewNow, setReviewNow] = useState(() => Date.now())
   const requestSeq = useRef(0)
 
   const load = async () => {
@@ -51,12 +55,22 @@ export default function KnowledgeGraphPage() {
     return () => { requestSeq.current += 1 }
   }, [])
 
+  useEffect(() => subscribeTeachingStorage(() => setTeaching(readTeachingRecord())), [])
+  useEffect(() => {
+    const timer = window.setInterval(() => setReviewNow(Date.now()), 60000)
+    return () => window.clearInterval(timer)
+  }, [])
+
   const graph = useMemo(() => makeGraph(profile?.topics ?? [], profile?.edges ?? []), [profile?.topics, profile?.edges])
   const positions = useMemo(() => new Map(graph.nodes.map(node => [
     node.topic,
     positionOverrides[node.topic] ?? { x: node.x, y: node.y },
   ])), [graph.nodes, positionOverrides])
   const selected = profile?.topics.find(topic => topic.topic === selectedTopic)
+  const relationEvidence = useMemo(
+    () => deriveRelationEvidence(teaching.status === 'ready' ? teaching.record : null, new Date(reviewNow)),
+    [teaching, reviewNow],
+  )
 
   return (
     <PageShell
@@ -199,6 +213,37 @@ export default function KnowledgeGraphPage() {
             )}
           </>
         )}
+
+        <section className="mt-8" aria-labelledby="teaching-relations-heading">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-3">
+            <h2 id="teaching-relations-heading" className="text-section font-semibold tracking-title text-text-primary">我的学习关系</h2>
+            <p className="text-[11px] text-text-muted">来自内置课程的作答证据；不读取或写回 Agent 共现与掌握分。</p>
+          </div>
+          <div className="mt-3 grid gap-3 lg:grid-cols-2">
+            {relationEvidence.map(({ relation, state, label, reason, attempts, cardId }) => (
+              <article key={relation.id} className="flex min-w-0 flex-col rounded-card border border-border bg-surface p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <h3 className="min-w-0 text-body font-medium text-text-primary">{relation.title}</h3>
+                  <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] ${state === 'independent' ? 'border-success/40 text-success' : state === 'due' ? 'border-warning/40 text-warning' : 'border-border text-text-muted'}`}>{label}</span>
+                </div>
+                <p className="mt-2 text-meta leading-5 text-text-secondary">{relation.statement}</p>
+                <p className="mt-1.5 text-[11px] leading-5 text-text-muted">成立范围：{relation.scope}</p>
+                {relation.counterexample && <p className="mt-1 text-[11px] leading-5 text-text-secondary">反例：{relation.counterexample}</p>}
+                <p className="mt-2 text-[11px] leading-5 text-text-secondary">{reason}</p>
+                <p className="mt-1 text-[11px] leading-5 text-text-muted">
+                  证据引用：{attempts.length
+                    ? attempts.slice(0, 2).map(attempt => `${attempt.stepId} 第 ${attempt.attemptNo} 次（${attempt.outcome === 'matched' ? '正确' : attempt.outcome === 'not_matched' ? '未匹配' : '已观察'}，${attempt.assistance === 'none' ? '无提示' : '有提示'}）`).join('；')
+                    : '暂无可用记录'}
+                </p>
+                <div className="mt-auto pt-3">
+                  {state === 'due' && cardId
+                    ? <button type="button" onClick={() => navigate(`/learning/lesson/${encodeURIComponent(relation.lessonId)}?review=${encodeURIComponent(cardId)}`)} className="inline-flex h-9 items-center rounded-md bg-ink-950 px-3 text-meta font-medium text-canvas transition-colors hover:bg-accent">开始到期回想</button>
+                    : <button type="button" onClick={() => navigate(`/learning/lesson/${encodeURIComponent(relation.lessonId)}`)} className="inline-flex h-9 items-center rounded-md border border-border px-3 text-meta text-text-secondary transition-colors hover:border-ink-450 hover:text-text-primary">{state === 'none' ? '去课程看看' : '回到课程'}</button>}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
     </PageShell>
   )
 }

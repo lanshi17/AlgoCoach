@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, BookOpen, CalendarDays, Check, Clock3, Code2, GripVertical, LayoutDashboard, Map as MapIcon, MessageSquare, Plus, RotateCcw, Sparkles, X } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useAppStore } from '@/stores/useAppStore'
 import { LOCAL_PRACTICE_PROBLEMS } from '@/services/localPractice'
 import { buildModeLayout, dailyQuizForProblem, getWeekActivity, LEARNING_MODE_OPTIONS, readLearningSpaceLayout, type LearningBlockId, type LearningMode, type LearningSpaceLayout, writeLearningSpaceLayout } from '@/services/learningSpace'
@@ -14,15 +14,20 @@ import { dueReviewEntries, rateReviewEntry, readReviewEntries, saveReviewEntry, 
 import { REVIEW_RATING_OPTIONS, type ReviewRating } from '@/services/deepTutorScheduler'
 import { recommendLearningMode } from '@/services/modeRecommendation'
 import { prepareReviewDiscussion, reviewUnavailableReason } from '@/services/reviewDiscussion'
+import { nextLessonFor } from '@/features/teaching/courses'
+import { readTeachingRecord, subscribeTeachingStorage } from '@/services/teachingSession'
 import { createLearningTask, MAX_LEARNING_TASK_NOTE_LENGTH, moveLearningTask, NEXT_TASK_STATUS, readLearningTasks, reorderLearningTask, setLearningTaskArchived, setLearningTaskNote, TASK_STATUS_LABEL, type LearningTask, type LearningTaskKind, type LearningTaskStatus } from '@/services/learningTasks'
 
 export default function LearningSpacePage() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const openReviewId = reviewFocusId(location.state)
   const { records, activeProblem, mode } = useAppStore(state => ({ records: state.localPracticeRecords, activeProblem: state.activeProblem, mode: state.mode }))
   const [profile, setProfile] = useState<AgentProfile | null>(null)
   const [reviewEntries, setReviewEntries] = useState<LocalReviewEntry[]>(() => readReviewEntries())
   const [reviewNow, setReviewNow] = useState(() => Date.now())
   const [layout, setLayout] = useState<LearningSpaceLayout>(() => readLearningSpaceLayout())
+  const [teaching, setTeaching] = useState(() => readTeachingRecord())
   const [tasks, setTasks] = useState<LearningTask[]>(() => readLearningTasks())
   const [editing, setEditing] = useState(false)
   useEffect(() => {
@@ -34,6 +39,8 @@ export default function LearningSpacePage() {
     const timer = window.setInterval(() => setReviewNow(Date.now()), 60000)
     return () => window.clearInterval(timer)
   }, [])
+  useEffect(() => subscribeTeachingStorage(() => setTeaching(readTeachingRecord())), [])
+  const nextTeachingLesson = nextLessonFor(teaching.status === 'ready' ? teaching.record : null)
   const topicCounts = useMemo(() => {
     const topics = Array.isArray(profile?.topics) ? profile.topics : []
     if (topics.length) return topics.slice().sort((a, b) => b.mastery - a.mastery).slice(0, 4).map(topic => [topic.topic, topic.attempts] as [string, number])
@@ -80,12 +87,13 @@ export default function LearningSpacePage() {
     <PageShell
       title="学习空间"
       icon={<LayoutDashboard size={18} />}
-      actions={
+      actions={<>
+        {nextTeachingLesson && <Button size="sm" variant="secondary" onClick={() => navigate(`/learning/lesson/${encodeURIComponent(nextTeachingLesson.id)}`)}><BookOpen size={15} />继续内置课程</Button>}
         <Button size="sm" variant="secondary" onClick={() => setEditing(value => !value)} aria-pressed={editing}>
           {editing ? <Check size={15} /> : <Plus size={15} />}
           {editing ? '完成整理' : '整理模块'}
         </Button>
-      }
+      </>}
     >
       <section className="mb-3 rounded-panel border border-border bg-surface p-6 sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-6">
@@ -124,7 +132,7 @@ export default function LearningSpacePage() {
       {suggestion && <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-card border border-accent/30 bg-surface px-4 py-3 text-body"><span className="text-text-secondary"><span className="font-medium text-text-primary">模式建议（基于练习记录）：</span>{suggestion.reason}</span><button type="button" onClick={() => saveLayout(buildModeLayout(suggestion.suggestedMode))} className="inline-flex h-8 items-center rounded-md bg-ink-950 px-3 text-meta font-medium tracking-cn text-canvas transition-colors hover:bg-accent">切换模式</button></div>}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {visibleBlocks.map(block => <React.Fragment key={block.id}>{renderBlock(block.id, { navigate, records, pendingRecords, dueReviews, weekActivity, nextProblem, activeProblem, topicCounts, mode, editing, removeBlock, profile, onReviewSaved: setReviewEntries, tasks, onTaskCreate: addTask, onTaskMove: (taskId, status) => setTasks(moveLearningTask(taskId, status)), onTaskArchive: (taskId, archived) => setTasks(setLearningTaskArchived(taskId, archived)), onTaskNote: (taskId, note) => setTasks(setLearningTaskNote(taskId, note)), dragOverTaskId, onTaskDragStart: startTaskDrag, onTaskDragOver: highlightTaskDrop, onTaskDrop: dropTask, onTaskDragEnd: endTaskDrag, onTaskKeyboardMove: moveTaskByKeyboard, taskDate })}</React.Fragment>)}
+        {visibleBlocks.map(block => <React.Fragment key={block.id}>{renderBlock(block.id, { navigate, records, pendingRecords, dueReviews, focusReviewId: openReviewId, weekActivity, nextProblem, activeProblem, topicCounts, mode, editing, removeBlock, profile, onReviewSaved: setReviewEntries, tasks, onTaskCreate: addTask, onTaskMove: (taskId, status) => setTasks(moveLearningTask(taskId, status)), onTaskArchive: (taskId, archived) => setTasks(setLearningTaskArchived(taskId, archived)), onTaskNote: (taskId, note) => setTasks(setLearningTaskNote(taskId, note)), dragOverTaskId, onTaskDragStart: startTaskDrag, onTaskDragOver: highlightTaskDrop, onTaskDrop: dropTask, onTaskDragEnd: endTaskDrag, onTaskKeyboardMove: moveTaskByKeyboard, taskDate })}</React.Fragment>)}
       </div>
       {!visibleBlocks.length && <section className="rounded-panel border border-border bg-surface p-10 text-center"><p className="text-body text-text-secondary">学习空间是空的。</p><button type="button" onClick={restoreBlocks} className="mt-3 font-medium text-accent hover:underline">恢复默认模块</button></section>}
     </PageShell>
@@ -136,6 +144,7 @@ type RenderContext = {
   records: ReturnType<typeof useAppStore.getState>['localPracticeRecords']
   pendingRecords: ReturnType<typeof useAppStore.getState>['localPracticeRecords']
   dueReviews: LocalReviewEntry[]
+  focusReviewId: string | null
   weekActivity: ReturnType<typeof getWeekActivity>
   nextProblem: typeof LOCAL_PRACTICE_PROBLEMS[number]
   activeProblem: ReturnType<typeof useAppStore.getState>['activeProblem']
@@ -160,7 +169,7 @@ type RenderContext = {
 }
 
 function renderBlock(id: LearningBlockId, context: RenderContext) {
-  const { navigate, records, pendingRecords, dueReviews, weekActivity, nextProblem, activeProblem, topicCounts, mode, editing, removeBlock, profile, onReviewSaved, tasks, onTaskCreate, onTaskMove, onTaskArchive, onTaskNote, dragOverTaskId, onTaskDragStart, onTaskDragOver, onTaskDrop, onTaskDragEnd, onTaskKeyboardMove, taskDate } = context
+  const { navigate, records, pendingRecords, dueReviews, focusReviewId, weekActivity, nextProblem, activeProblem, topicCounts, mode, editing, removeBlock, profile, onReviewSaved, tasks, onTaskCreate, onTaskMove, onTaskArchive, onTaskNote, dragOverTaskId, onTaskDragStart, onTaskDragOver, onTaskDrop, onTaskDragEnd, onTaskKeyboardMove, taskDate } = context
   const remove = editing ? () => removeBlock(id) : undefined
 
   if (id === 'digest') return (
@@ -201,7 +210,7 @@ function renderBlock(id: LearningBlockId, context: RenderContext) {
 
   if (id === 'quiz') return <DailyQuizBlock problem={nextProblem} onRemove={remove} />
 
-  if (id === 'review') return <ReviewBlock records={pendingRecords} dueReviews={dueReviews} allRecords={records} activeProblem={activeProblem} mode={mode} onRate={(entry, rating) => onReviewSaved(rateReviewEntry(entry.problemId, rating))} onDiscussReview={(problemKey, title, note) => { if (prepareReviewDiscussion(problemKey, title, note)) navigate('/workspace', { state: { openPanel: 'chat' } }) }} onSave={(record, note) => onReviewSaved(saveReviewEntry(record.id, note, record))} onDiscuss={(note, record) => {
+  if (id === 'review') return <ReviewBlock records={pendingRecords} dueReviews={dueReviews} allRecords={records} activeProblem={activeProblem} mode={mode} onRate={(entry, rating) => onReviewSaved(rateReviewEntry(entry.problemId, rating))} focusReviewId={focusReviewId} onDiscussReview={(problemKey, title, note) => { if (prepareReviewDiscussion(problemKey, title, note)) navigate('/workspace', { state: { openPanel: 'chat' } }) }} onSave={(record, note) => onReviewSaved(saveReviewEntry(record.id, note, record))} onDiscuss={(note, record) => {
     if (prepareReviewDiscussion(record.problemId, record.title, note)) navigate('/workspace', { state: { openPanel: 'chat' } })
   }} onOpenProgress={() => navigate('/progress')} onRemove={remove} />
 
@@ -377,6 +386,11 @@ function TaskRow({ task, dragOver, onStatus, onArchive, onNote, onReorder, onDra
   </div>
 }
 
+function reviewFocusId(state: unknown): string | null {
+  if (!state || typeof state !== 'object' || !('openReviewId' in state)) return null
+  return typeof state.openReviewId === 'string' ? state.openReviewId : null
+}
+
 function DigestItem({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
   return (
     <div className="flex items-center gap-3 border-b border-border pb-4 last:border-0 sm:border-b-0 sm:border-r sm:pb-0 sm:pr-4 dark:border-border-dark">
@@ -389,8 +403,9 @@ function DigestItem({ icon, label, value }: { icon: React.ReactNode; label: stri
   )
 }
 
-function ReviewBlock({ records, dueReviews, allRecords, activeProblem, mode, onSave, onDiscuss, onRate, onDiscussReview, onOpenProgress, onRemove }: {
+function ReviewBlock({ records, dueReviews, focusReviewId, allRecords, activeProblem, mode, onSave, onDiscuss, onRate, onDiscussReview, onOpenProgress, onRemove }: {
   records: ReturnType<typeof useAppStore.getState>['localPracticeRecords']
+  focusReviewId: string | null
   dueReviews: LocalReviewEntry[]
   allRecords: ReturnType<typeof useAppStore.getState>['localPracticeRecords']
   activeProblem: ReturnType<typeof useAppStore.getState>['activeProblem']
@@ -406,7 +421,9 @@ function ReviewBlock({ records, dueReviews, allRecords, activeProblem, mode, onS
   const [note, setNote] = useState('')
   const [saveError, setSaveError] = useState('')
   const [revealedId, setRevealedId] = useState<string | null>(null)
-  const due = dueReviews[0]
+  const focused = focusReviewId ? dueReviews.find(entry => entry.problemId === focusReviewId) : undefined
+  const focusMissing = Boolean(focusReviewId) && !focused
+  const due = focusMissing ? undefined : focused ?? dueReviews[0]
   const original = due && allRecords.find(record => record.id === due.problemId)
   const dueTitle = due?.title ?? original?.title ?? '原练习记录已过期'
   const dueProblemKey = due?.problemKey ?? original?.problemId
@@ -427,6 +444,7 @@ function ReviewBlock({ records, dueReviews, allRecords, activeProblem, mode, onS
     </> : <p className="mt-5 text-sm leading-5 tracking-cn text-text-secondary dark:text-text-dark-secondary">每次结束专注都会留下记录。你可以填写复盘笔记，并在需要时主动发给教练。</p>}
     <div className="mt-5 border-t border-border pt-4 dark:border-border-dark">
       <p className="text-sm font-medium text-text-primary dark:text-text-dark-primary">到期复习 · {dueReviews.length}</p>
+      {focusMissing && <p role="alert" className="mt-2 text-xs text-warning">指定的到期条目不存在、已评分或已暂停；停留在复习列表，不自动打开另一题。</p>}
       {due ? <>
         <p className="mt-2 text-sm text-text-secondary dark:text-text-dark-secondary">{dueTitle}：先尝试回忆思路，再查看笔记。</p>
         {revealedId === due.problemId ? <>

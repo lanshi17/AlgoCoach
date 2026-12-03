@@ -50,7 +50,20 @@ frontend/
     │   ├── languages.ts            # 语言键、下拉标签、Monaco 映射
     │   ├── guidedPlan.ts           # AI 大纲解析、阶段校验与默认路径
     │   ├── guidedCodeTemplates.ts  # 引导式编程阶段的语言模板
+    │   ├── guidedSession.ts        # 旧引导会话快照（版本信封、sessionStorage 迁移）
+    │   ├── teachingSession.ts      # CONTRACT-teaching-local-v1 教学记录与到期复习卡
+    │   ├── teachingHome.ts         # 纯选择器 selectLearningAction + 首页输入采集
     │   └── agentService.ts         # axios → /api/agent/* (Gateway → Python agent)
+    ├── features/
+    │   └── teaching/               # 内置课程数据、BFS/时间片纯计算、步进控件、关系证据
+    │       ├── courses.ts          # bfs-foundations / round-robin 课程定义与版本映射
+    │       ├── bfsLesson.ts        # 3×3 迷宫 BFS、单词变换、带权反例
+    │       ├── roundRobin.ts       # 时间片轮转调度、输入校验与快照
+    │       ├── relations.ts        # 三条 BFS 关系、调度关系与课程证据派生
+    │       ├── StepControls.tsx    # 上一步/下一步/播放/暂停/重开 + reduce motion
+    │       ├── Figures.tsx         # 迷宫、分层、带权图、调度时间线（同一快照）
+    │       ├── TeachingReviewView.tsx # ?review=<cardId> 到期回想与四级自评
+    │       └── TeachingLessonPage 使用的课程页在 pages/ 下
     ├── hooks/
     │   └── usePollAnimation.ts     # 轮询动画渲染状态
     ├── components/
@@ -83,6 +96,9 @@ frontend/
     │       ├── PageShell.tsx       # 控制台页面滚动层、留白与宽度契约
     │       └── PageHeader.tsx      # 唯一页面标题（图标 + 标题 + 右侧操作）
     └── pages/
+        ├── LearningHomePage.tsx     # /home：本地建议 + 直接选题/学习记录/引导入口
+        ├── TeachingLessonPage.tsx   # /learning/lesson/:lessonId 内置课程与复习
+        ├── GuidedLearningPage.tsx   # /learning/guided 旧引导式学习
         ├── LearningSpacePage.tsx    # Block 学习空间：摘要、练习、复盘、计划、洞察
         ├── SettingsPage.tsx        # 目标/AI 教练/Provider/题库登录/备份/跨设备同步
         ├── ProgressPage.tsx        # 训练进度
@@ -90,7 +106,7 @@ frontend/
         ├── KnowledgeBasePage.tsx   # 用户知识库、Embedding 与源文件管理
         └── graphLayout.ts          # 图布局算法
 
-题目列表视图内嵌在 `ProblemPanel`；工作区和其他路径由 `AppShell` 管理，没有独立的 `ProblemListPage` / `WorkspacePage` 文件。`/home` 为分阶段引导式学习页（`GuidedLearningPage`）；借鉴 DeepTutor 的 Workspace 思路，Block 视图位于 `/learning/dashboard`（`LearningSpacePage`），编码练习仍由 `/workspace` 承载。知识图谱和进度页面已接入本地 Agent profile。
+题目列表视图内嵌在 `ProblemPanel`；工作区和其他路径由 `AppShell` 管理，没有独立的 `ProblemListPage` / `WorkspacePage` 文件。`/home` 是学习首页（`LearningHomePage`），只呈现一个本地建议与快捷入口；旧的分阶段引导式学习迁移到 `/learning/guided`（`GuidedLearningPage`），内置课程在 `/learning/lesson/:lessonId`（`TeachingLessonPage`）。借鉴 DeepTutor 的 Workspace 思路，Block 视图仍位于 `/learning/dashboard`（`LearningSpacePage`），编码练习仍由 `/workspace` 承载。知识图谱和进度页面已接入本地 Agent profile。
 ```
 
 ---
@@ -133,10 +149,15 @@ frontend/
 - 对话面板在停靠和浮动两种形态下都隐藏；窄屏标签页同步移除「AI 教练」，宽屏布局工具条也隐藏该面板的独立开关
 - 隐藏而不是强制停靠：`ChatPanel` 保持挂载，聊天状态与浮窗位置在结束专注后原样恢复
 
+**网关状态与路由**：
+- `/api/auth/status` 未决、失败或就绪时，Shell、侧栏、路由和移动导航都保持同一棵树；检查中显示非阻塞状态条，失联时保留「重新连接」。状态切换不卸载课程页或清空正在填写的预测。
+- 题库/判题失败只在题目面板内说明；`/api/auth/status`、Cookie 失效提示与 FOCUS/计时行为不变。
+- 路由：`/home` 学习首页、`/learning/guided` 旧引导、`/learning/lesson/:lessonId` 内置课程、`/learning/dashboard` 学习记录、`/workspace` 编码工作区；根路径与通配符继续落到 `/home`。
+
 **已实现**：
 - `<React.Suspense>` 包裹 Monaco 编辑器，实现懒加载
 - `ProblemPanel` / `EditorPanel` / `ChatPanel` 经 `React.memo` 隔离拖拽重渲染
-- React Router 按 URL 切换工作区、进度、知识图谱和设置页面
+- React Router 按 URL 切换学习首页、课程、工作区、进度、知识图谱和设置页面
 
 ### 3.2 Sidebar.tsx
 
@@ -147,7 +168,7 @@ frontend/
 **内部状态**：
 - 从 store 读取 `sidebarExpanded`、`toggleSidebar`、`theme`、`toggleTheme`
 - 顶部品牌区：墨色方块标志 + 「算法练习室 / AlgoCoach」字标；折叠时只留标志
-- 导航分组：训练（学习空间、编码练习）、档案（刷题进度、知识图谱、学习笔记）、系统（设置）
+- 导航分组：训练（学习、编码练习）、档案（刷题进度、知识图谱、学习笔记）、系统（设置）；`/learning/lesson/*` 与 `/learning/guided` 高亮「学习」，不新增顶层入口
 
 **关键逻辑**：
 - 折叠 `68px`、展开 `248px`，`transition-[width] duration-200`；`/workspace` 强制 68px 且隐藏展开按钮
@@ -155,8 +176,8 @@ frontend/
 - 底部是主题切换和展开/折叠，展开时显示文字，折叠时保留 `aria-label` 与 `title`
 
 **已实现**：
-- 六个目标路径：`/home`、`/workspace`、`/progress`、`/knowledge`、`/notebook`、`/settings`；`NavLink` 负责切换和当前项高亮。
-- `/` 与未知路径默认重定向至 `/home`（学习空间）。
+- 六个目标路径：`/home`、`/workspace`、`/progress`、`/knowledge`、`/notebook`、`/settings`；`NavLink` 负责切换和当前项高亮，移动端标签栏同步使用「学习」文案。
+- `/` 与未知路径默认重定向至 `/home`（学习首页）。
 - `/progress` 使用 Agent 本地 profile 数据，`/knowledge/graph` 使用 profile 与掌握路径数据；`/settings` 提供偏好设置，`/settings/platforms` 是 LeetCode / AcWing / 杭电 HDU 三平台登录态的统一入口。
 - `/knowledge/library` 提供用户知识库管理：选择本地 ONNX 或 OpenAI-compatible embedding、上传 TXT/Markdown/JSON/CSV/HTML/PDF/DOCX/ZIP、重建索引和删除源文件。
 - 仅完整桌面版会显示「安装知识库组件」入口；首次安装需联网，完成后重启启用。等待安装期间保留个性化记忆面板，不发起知识库索引请求；普通网页部署继续使用后端现有知识库。
@@ -287,7 +308,7 @@ frontend/
 
 ### 3.10 GuidedLearningPage.tsx
 
-**路由**：`/home`
+**路由**：`/learning/guided`（由首页的「引导式学习 / 继续引导式学习」进入；不是复制页面，原会话语义不变）
 
 **职责**：分阶段引导式学习页。先用 Agent 规划大纲，再由教练按阶段讲解、出选择题/简答题/编程题，最后复盘。
 
@@ -339,6 +360,40 @@ frontend/
 - 「恢复模板」需 `window.confirm` 二次确认，避免覆盖用户代码
 - Monaco 使用与 `EditorPanel` 相同的本地补全配置，不接入 AI 补全
 
+
+### 3.12 LearningHomePage.tsx / TeachingLessonPage.tsx
+
+**路由**：`/home`、`/learning/lesson/:lessonId?review=<cardId>`。
+
+**首页**只做选择，不拥有题目草稿、聊天或复习数据。`services/teachingHome.ts` 的 `selectLearningAction(input)` 是纯函数：调用方提供 `now` 与已校验候选，选择器不读存储、不改模式、不发请求。优先级从高到低：
+
+1. FOCUS 且有当前题 → 回到专注；
+2. 已知课程有 `in_progress` 进度 → 最近更新的一课（相同时间按 `lessonId`）；
+3. 有效旧引导会话（`peekGuidedSession` 只读，不触发迁移）→ 继续引导；
+4. 当前题有本地编辑或累计专注时间且无本会话正式完成结果 → 继续当前题（不调用 `setActiveProblem`）；
+5. 最早到期项：原练习笔记与教学复习卡合并排序，平局先笔记、再按业务 ID；
+6. 新用户或教学记录不可读 → 三分钟入门（不可读时明确本次不保存）；
+7. 体验过入门且还有下一课 → 开始下一课；否则 → 编码练习。
+
+快捷入口保留「直接选题」「学习记录」「引导式学习」。FOCUS 中不提供切题或进入 AI 的快捷动作，但仍可回到编辑器；点击导航不会创建证据。
+
+**课程页**按 URL 的 `lessonId` 查内置课程。未知课程只显示原因和返回首页，不创建记录。`CONTRACT-teaching-local-v1` 的存储键是 `workspaceStorageKey('algocoach.teaching')`：
+
+- 信封 `version: 1`、`revision`；首次成功写入为 1，读与初始化不写。损坏 JSON、未知未来版本保留原值并显示「本机进度无法读取」，允许临时试用但不保存。
+- `lessons[lessonId]` 存内容版本、当前步骤、状态、更新时间和结构化草稿；按 ID 匹配，不按数组位置恢复。旧 P1 单步 `contentVersion: 1` 完成者从 `maze-trace` 继续，保留旧预测但不把整课标为完成；未知版本回到第一个有效步骤，旧证据保留但不作为新版正确证明。
+- `attemptsByStep[stepId]` 只保留 `first` 与 `latest`；两者相同时不重复存 `latest`。`TeachingAttempt.id` 由 `lessonId::stepId::v<version>::a<n>` 组成，`kind` 为 `prediction/experiment/transfer/boundary/recall`，`outcome` 为 `matched/not_matched/observed`，`assistance` 为 `none/hint/revealed`。正式判题与 AI 评价继续走原路径。
+- `reviewCards[cardId]` 从课程完成命令创建一次；`cardId` 由课程、关系和变式稳定确定。评分以「卡 ID + 本轮原 `due`」为轮次键，重复点击不重复推进；未评分轮保存结构化答案与提示级别，刷新可恢复。
+- 双标签页：监听同工作区 `storage` 刷新首页；课程保存带 `expectedRevision`，冲突时拒绝覆盖并提示重新载入。读取其它标签页已提交时不重建或删除数据。
+
+**课程内容**：`bfs-foundations` 使用 3×3 迷宫（起点 `(1,1)`、出口 `(3,3)`、中央墙），内部零基、UI 一基，四方向成本 1，队列按上右下左入队并首次发现即标记；出口最短距离 4，距离 2 的集合是 `(1,3)、(3,1)`。单词变换 `hit → cog` 只接受词表 `{hit, hot, dot, dog, lot, log, cog}` 中相邻差一个字母的路线，两条最短路线都接受，合法偏长路线提示「不是最短」。带权反例只枚举 `A→B(10)`、`A→C(1)`、`C→B(1)`，区分最少边数 1 与最低代价 2。`round-robin` 复用同一课程页和步进控件，输入 `id/arrival/burst` 与两个时间片，校验重复 ID、非整数、越界和空集合；时间片结束时先放新到达、再放回未完成进程，切换只统计连续非空闲片段之间的不同进程。
+
+**视觉与操作**：图与动画都从同一个纯计算快照派生。预览图在提交前不显示深度/答案；`StepControls` 默认停在首帧，提供上一步/下一步/播放或暂停/重新开始、文字步数与禁用边界，左右方向键可步进且不拦截输入控件；`prefers-reduced-motion: reduce` 下关闭自动播放和补间、保留离散步进，运行中偏好切换会暂停。离开页面、隐藏或换输入时清理计时器并归零，不自行恢复播放。
+
+**学习记录入口**：`/learning/dashboard` 保留原任务板、复盘、练习与进度，并在页头按课程进度提供「继续内置课程」到下一课；这不替换或迁移原数据，也不新增顶层导航。
+
+**复习**：`?review=<cardId>` 先验证工作区（存储键本身）、课程归属和到期状态；无效或未知变式显示原因和首页入口，不创建记录。先结构化作答并显示反馈，再用现有四级自评调用 `reviewCard`；跳过不改变计划，答题不等于已评分。
+
+**证据边界**：知识图谱新增「我的学习关系」卡片区，只从课程定义和有效课程事件派生三条 BFS 关系与一条调度关系：完成但无独立正确 → 已接触/有提示；当前版本的独立迁移与边界首答 → 独立证据；到期未回顾 → 待复习。关系权重、掌握分和 Agent 共现不写回；丢失引用显示「暂无可用记录」。课程原始作答不进入 Agent，也不进入旧版导出。
 
 ---
 
@@ -445,7 +500,9 @@ interface AppState {
 // AppShell.tsx 中的 AppRoutes 函数
 <Routes>
   <Route path="/" element={<Navigate to="/home" replace />} />
-  <Route path="/home" element={<GuidedLearningPage />} />
+  <Route path="/home" element={<LearningHomePage />} />
+  <Route path="/learning/guided" element={<GuidedLearningPage />} />
+  <Route path="/learning/lesson/:lessonId" element={<TeachingLessonPage />} />
   <Route path="/learning/dashboard" element={<LearningSpacePage />} />
   <Route path="/workspace" element={<Workspace />} />
   <Route path="/progress" element={<ProgressPage />} />

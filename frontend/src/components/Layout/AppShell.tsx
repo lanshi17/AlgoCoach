@@ -34,8 +34,10 @@ function checkAuthStatus(): Promise<unknown> {
 }
 
 const ProgressPage = lazy(() => import('@/pages/ProgressPage'))
+const LearningHomePage = lazy(() => import('@/pages/LearningHomePage'))
 const LearningSpacePage = lazy(() => import('@/pages/LearningSpacePage'))
 const GuidedLearningPage = lazy(() => import('@/pages/GuidedLearningPage'))
+const TeachingLessonPage = lazy(() => import('@/pages/TeachingLessonPage'))
 const KnowledgeGraphPage = lazy(() => import('@/pages/KnowledgeGraphPage'))
 const KnowledgeBasePage = lazy(() => import('@/pages/KnowledgeBasePage'))
 const NotebookPage = lazy(() => import('@/pages/NotebookPage'))
@@ -114,14 +116,15 @@ export default function AppShell() {
     }
   }, [])
 
-  if (authState === 'checking') {
-    return <div role="status" aria-live="polite" aria-busy="true" className="flex h-full items-center justify-center gap-2 bg-canvas text-meta text-text-muted">
-      <Loader2 size={15} className="animate-spin" /> 正在连接 AlgoCoach…
+  // The gateway only gates remote题库/判题 calls. Local courses, drafts and
+  // review must stay reachable while the check is pending or offline, so the
+  // shell and routes never unmount for an auth state change.
+  const gatewayBanner = authState === 'checking'
+    ? <div role="status" aria-live="polite" aria-busy="true" className="flex shrink-0 items-center gap-2 border-b border-border bg-surface px-4 py-2 text-meta text-text-secondary">
+      <Loader2 size={14} className="animate-spin text-text-muted" />正在连接 AlgoCoach…本地学习仍可用。
     </div>
-  }
-  if (authState === 'offline') {
-    return <div className="flex h-full w-full flex-col overflow-hidden bg-canvas">
-      <div role="alert" className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface px-4 py-2 text-meta text-text-secondary">
+    : authState === 'offline'
+      ? <div role="alert" className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface px-4 py-2 text-meta text-text-secondary">
         <div className="flex min-w-0 items-center gap-2">
           <AlertCircle size={14} className="shrink-0 text-warning" />
           <span className="text-pretty leading-5"><strong className="font-medium text-text-primary">无法连接 Java 网关。</strong> 题库和判题暂不可用，本地练习仍可用。</span>
@@ -130,17 +133,10 @@ export default function AppShell() {
           <RefreshCw size={12} /> 重新连接
         </button>
       </div>
-      <div className="flex min-h-0 flex-1">
-        <Sidebar />
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <AppRoutes />
-          <MobileTabBar />
-        </div>
-      </div>
-    </div>
-  }
+      : null
   return (
-    <div className="flex h-full w-full overflow-hidden bg-canvas">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-canvas">
+      {gatewayBanner}
       {cookieInvalid && (
         <div role="alert" className="fixed bottom-4 left-1/2 z-[100] flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-warning/30 bg-surface px-3 py-2 text-meta text-text-primary shadow-modal">
           <span>LeetCode 登录态已失效，题目列表和提交可能无法使用。</span>
@@ -152,13 +148,15 @@ export default function AppShell() {
       {/* Focus mode indicator */}
       {mode === 'FOCUS' && <div className="focus-mode-bar" />}
 
-      {/* Left sidebar — icon nav */}
-      <Sidebar />
+      <div className="flex min-h-0 flex-1">
+        {/* Left sidebar — icon nav */}
+        <Sidebar />
 
-      {/* Main workspace */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <AppRoutes />
-        <MobileTabBar />
+        {/* Main workspace */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <AppRoutes />
+          <MobileTabBar />
+        </div>
       </div>
     </div>
   )
@@ -169,7 +167,9 @@ function AppRoutes() {
     <Suspense fallback={<PageLoading />}>
       <Routes>
         <Route path="/" element={<Navigate to="/home" replace />} />
-        <Route path="/home" element={<GuidedLearningPage />} />
+        <Route path="/home" element={<LearningHomePage />} />
+        <Route path="/learning/guided" element={<GuidedLearningPage />} />
+        <Route path="/learning/lesson/:lessonId" element={<TeachingLessonPage />} />
         <Route path="/learning/dashboard" element={<LearningSpacePage />} />
         <Route path="/workspace" element={<Workspace />} />
         <Route path="/progress" element={<ProgressPage />} />

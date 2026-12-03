@@ -93,15 +93,17 @@ export function DetachablePanel() {
 main.tsx
 └─ BrowserRouter
    └─ AppShell
-      ├─ auth gate
-      │  ├─ checking  → full-screen "正在连接 AlgoCoach…"
-      │  ├─ offline   → warning bar + Sidebar + AppRoutes
+      ├─ gateway status (non-blocking)
+      │  ├─ checking  → top status bar + Sidebar + AppRoutes
+      │  ├─ offline   → warning bar + retry + Sidebar + AppRoutes
       │  └─ ready     → Sidebar + AppRoutes + MobileTabBar
       ├─ focus bar / cookie-invalid banner
       ├─ Sidebar                 (desktop, md+)
       ├─ MobileTabBar            (mobile, <md)
       └─ AppRoutes
-         ├─ /home                → GuidedLearningPage (uses ColumnResizer / FloatingPanelChrome)
+         ├─ /home                → LearningHomePage (local action selector)
+         ├─ /learning/guided     → GuidedLearningPage (keeps its session)
+         ├─ /learning/lesson/:id → TeachingLessonPage (course + ?review=)
          ├─ /workspace           → Workspace
          │  ├─ Header             (run / submit / review)
          │  ├─ layout state       (widths, modes, floats)
@@ -378,8 +380,9 @@ export function useLayoutStorageSync(
 type AuthState = 'checking' | 'ready' | 'offline'
 ```
 
-- `checking`: blocking centered loader.
-- `offline`: warning bar plus full route tree and sidebar; the app remains usable for local practice and drafts.
+- `checking`: non-blocking top status bar plus the full route tree; local courses, drafts and review stay reachable.
+- `offline`: warning bar with retry plus the full route tree; the app remains usable for local practice and drafts.
+- `ready`: no banner; the same mounted routes continue.
 - `ready`: normal shell.
 
 `checkAuthStatus()` deduplicates concurrent requests with `authStatusRequest`. The retry button starts a fresh request. This is covered by the StrictMode and gateway-failure tests.
@@ -479,7 +482,7 @@ The toolbar's 「保存」 action stores the current `problemWidth` / `chatWidth
 
 ### Cross-tab sync
 
-- `/workspace` and `/home` both subscribe with `useLayoutStorageSync`.
+- `/workspace`, `/learning/guided` and the guided layout subscribe with `useLayoutStorageSync`; `/home` itself has no panel layout.
 - A write in another tab is re-read through the same validated `readWorkspaceLayout()` / `readGuidedLayout()` path.
 - The state update is skipped when the normalized JSON equals the current layout, so the debounced writer does not echo the same value back.
 - Conflicts are last-writer-wins; there is no operation log or merge.
@@ -493,7 +496,7 @@ Breakpoint behavior:
 
 ### Guided learning consumer
 
-`/home` is not inside this directory, but it consumes the same primitives:
+`/learning/guided` is not inside this directory, but it consumes the same primitives:
 
 - Outline and code widths use `ColumnResizer` with the guided breakpoint.
 - Code can detach to a floating window using `FloatingPanelChrome`, with `FloatingPanelResizeHandle` for size and maximize/restore controls.
@@ -594,7 +597,9 @@ export function saveFloat(rect: FloatRect): void {
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 
+const LearningHomePage = lazy(() => import('@/pages/LearningHomePage'))
 const GuidedLearningPage = lazy(() => import('@/pages/GuidedLearningPage'))
+const TeachingLessonPage = lazy(() => import('@/pages/TeachingLessonPage'))
 const SettingsPage = lazy(() => import('@/pages/SettingsPage'))
 
 export function MinimalRoutes() {
@@ -602,7 +607,9 @@ export function MinimalRoutes() {
     <Suspense fallback={<div className="p-4 text-sm">正在打开页面…</div>}>
       <Routes>
         <Route path="/" element={<Navigate to="/home" replace />} />
-        <Route path="/home" element={<GuidedLearningPage />} />
+        <Route path="/home" element={<LearningHomePage />} />
+        <Route path="/learning/guided" element={<GuidedLearningPage />} />
+        <Route path="/learning/lesson/:lessonId" element={<TeachingLessonPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Routes>
     </Suspense>
@@ -618,13 +625,13 @@ The desktop and mobile lists are intentionally duplicated; update both.
 import { BookOpen, Code2, LayoutDashboard } from 'lucide-react'
 
 const NAV_ITEMS = [
-  { to: '/home', icon: LayoutDashboard, label: '学习空间' },
+  { to: '/home', icon: LayoutDashboard, label: '学习' },
   { to: '/workspace', icon: Code2, label: '编码练习' },
   { to: '/notebook', icon: BookOpen, label: '学习笔记' },
 ] as const
 ```
 
-`Sidebar` and `MobileTabBar` both map this shape through `NavLink`. `end={to === '/home'}` prevents `/home` from matching every nested path.
+`Sidebar` and `MobileTabBar` both map this shape through `NavLink`. `end={to === '/home'}` prevents `/home` from matching every nested path; both components also mark `/learning/lesson/*` and `/learning/guided` as the active「学习」entry.
 
 ---
 
@@ -721,7 +728,7 @@ npm run lint
 
 Covered:
 
-- Auth gate: offline + retry, cookie warning, StrictMode request dedupe.
+- Gateway status: non-blocking checking bar, offline + retry, cookie warning, StrictMode request dedupe.
 - Narrow workspace: tab persistence, route-state override, chat stays mounted while switching.
 - Wide workspace: layout preset application, saved custom preset, reset preserving presets, resizer keyboard adjustment, detach to floating, keyboard move/resize, maximize/restore, viewport-resize clamping, panel content identity, memoized panel render count, reset layout, cross-tab layout sync, embed back.
 - Layout storage: versioned envelope round-trip, v1/v2 envelope migration, legacy direct-object migration, malformed JSON fallback.

@@ -153,6 +153,11 @@ export function dueReviewEntries(entries: LocalReviewEntry[], now = new Date()):
   }).sort((a, b) => Date.parse(scheduleFor(a)!.due) - Date.parse(scheduleFor(b)!.due))
 }
 
+/** Due timestamp used by presentation-only selectors; null when the entry has no valid schedule. */
+export function reviewEntryDue(entry: LocalReviewEntry): string | null {
+  return scheduleFor(entry)?.due ?? null
+}
+
 export function rateReviewEntry(problemId: string, rating: ReviewRating, now = new Date()): LocalReviewEntry[] {
   const entries = readReviewEntries()
   const current = entries.find(entry => entry.problemId === problemId)

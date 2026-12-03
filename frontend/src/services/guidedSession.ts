@@ -50,6 +50,22 @@ export function readGuidedSession(): GuidedSessionSnapshot | null {
   return legacy
 }
 
+/**
+ * Read-only existence check for the home page. Unlike `readGuidedSession`,
+ * this never migrates the legacy tab copy; entering the guided page still goes
+ * through the migration function above.
+ */
+export function peekGuidedSession(): GuidedSessionSnapshot | null {
+  const key = workspaceStorageKey(GUIDED_SESSION_KEY)
+  const stored = readJson(localStorage, key)
+  if (stored !== null) {
+    const session = unwrapEnvelope(stored)
+    return isSnapshot(session) ? session : null
+  }
+  const legacy = unwrapEnvelope(readJson(sessionStorage, key))
+  return isSnapshot(legacy) ? legacy : null
+}
+
 /** Throws when the browser refuses the write; the page keeps the in-memory lesson. */
 export function saveGuidedSession(snapshot: GuidedSessionSnapshot): void {
   const key = workspaceStorageKey(GUIDED_SESSION_KEY)

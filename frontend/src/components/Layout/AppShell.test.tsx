@@ -137,6 +137,26 @@ it('deduplicates auth status checks under React StrictMode', async () => {
   element.remove()
 })
 
+it('keeps local routes mounted while the auth check is pending', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  let resolveAuth: (value: unknown) => void = () => undefined
+  const pending = new Promise(resolve => { resolveAuth = resolve })
+  vi.spyOn(axios, 'get').mockReturnValue(pending)
+  const element = document.createElement('div')
+  document.body.appendChild(element)
+  const root = createRoot(element)
+  await act(async () => {
+    root.render(<MemoryRouter initialEntries={['/workspace']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><AppShell /></MemoryRouter>)
+    await Promise.resolve()
+  })
+  expect(element.textContent).toContain('正在连接 AlgoCoach…本地学习仍可用')
+  expect(element.textContent).toContain('侧边栏')
+  expect(element.textContent).toContain('工作区')
+  await act(async () => { resolveAuth({ data: { authenticated: false } }); await Promise.resolve() })
+  act(() => root.unmount())
+  element.remove()
+})
+
 it('starts a fresh auth check when the user retries after a gateway failure', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const get = vi.spyOn(axios, 'get')
