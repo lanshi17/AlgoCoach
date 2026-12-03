@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, BookOpen, Code2, History, RotateCcw, Sparkles } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import Button from '@/components/Common/Button'
 import PageShell from '@/components/Common/PageShell'
+import LearningNextAction from '@/components/Teaching/LearningNextAction'
+import LearningProgressSummary from '@/components/Teaching/LearningProgressSummary'
+import QuickEntryGrid, { type QuickEntry } from '@/components/Teaching/QuickEntryGrid'
+import ReviewDueCard, { type ReviewDueItem } from '@/components/Teaching/ReviewDueCard'
 import { useAppStore } from '@/stores/useAppStore'
 import {
   buildLearningActionInput, selectLearningAction, type LearningAction,
 } from '@/services/teachingHome'
 import { subscribeTeachingStorage } from '@/services/teachingSession'
+import { findTeachingLesson, stepIndex } from '@/features/teaching/courses'
 
 const ACTION_LABEL: Record<LearningAction['kind'], string> = {
   focus: '专注进行中',
@@ -41,6 +45,8 @@ export default function LearningHomePage() {
   const action = selectLearningAction(input)
   const focusing = mode === 'FOCUS'
   const dueCount = input.dueNotes.length + input.dueCards.length
+  const lesson = action.lessonId ? findTeachingLesson(action.lessonId) : null
+  const stepPosition = lesson && action.stepId ? stepIndex(lesson, action.stepId) : null
 
   useEffect(() => { refresh() }, [mode, refresh])
 
@@ -70,73 +76,94 @@ export default function LearningHomePage() {
     }
   }
 
+  const openDueItem = (id: string) => {
+    if (id.startsWith('note:')) {
+      navigate('/learning/dashboard', { state: { openReviewId: id.slice('note:'.length) } })
+      return
+    }
+    const card = input.dueCards.find(item => `card:${item.cardId}` === id)
+    if (card) {
+      navigate(`/learning/lesson/${encodeURIComponent(card.lessonId)}?review=${encodeURIComponent(card.cardId)}`)
+    }
+  }
+
+  const dueItems: ReviewDueItem[] = [
+    ...input.dueNotes.map(note => ({
+      id: `note:${note.problemId}`,
+      kindLabel: '练习笔记',
+      title: note.title,
+      due: note.due,
+      dueNow: true,
+    })),
+    ...input.dueCards.map(card => ({
+      id: `card:${card.cardId}`,
+      kindLabel: '课程关系卡',
+      title: findTeachingLesson(card.lessonId)?.title ?? '课程关系复习',
+      due: card.due,
+      dueNow: true,
+    })),
+  ]
+
+  const quickEntries: QuickEntry[] = [
+    {
+      id: 'problem',
+      icon: <Code2 size={16} />,
+      title: '直接选题',
+      description: focusing ? '专注中不打开题库；先回到编辑器完成当前题。' : '打开题库，选一道新题开始编码练习。',
+      actionLabel: '打开题库',
+      disabled: focusing,
+      onOpen: () => navigate('/workspace', { state: { openPanel: 'problem' } }),
+    },
+    {
+      id: 'records',
+      icon: <History size={16} />,
+      title: '学习记录',
+      description: '回看练习、复盘笔记、任务板和进度。',
+      actionLabel: '查看记录',
+      onOpen: () => navigate('/learning/dashboard'),
+    },
+    {
+      id: 'guided',
+      icon: <Sparkles size={16} />,
+      title: input.guidedAvailable ? '继续引导式学习' : '引导式学习',
+      description: focusing ? '专注中不打开 AI 引导。' : '先讲解、再作答的旧引导会话仍可继续。',
+      actionLabel: input.guidedAvailable ? '继续引导' : '打开引导',
+      disabled: focusing,
+      onOpen: () => navigate('/learning/guided'),
+    },
+  ]
+
   return (
     <PageShell title="学习" icon={<BookOpen size={18} />}>
-      <section className="rounded-panel border border-border bg-surface p-6 sm:p-7">
-        <p className="text-label font-medium uppercase tracking-[0.12em] text-text-muted">{ACTION_LABEL[action.kind]}</p>
-        <h2 className="mt-2 text-balance text-[22px] font-semibold leading-8 tracking-title text-text-primary">{action.title}</h2>
-        <p className="mt-2 max-w-2xl text-body leading-6 text-text-secondary">{action.reason}</p>
-        <div className="mt-5 flex flex-wrap items-center gap-2">
-          <Button variant="primary" onClick={() => openAction(action)}>
-            {action.kind === 'focus' ? <RotateCcw size={15} /> : action.kind === 'coding-practice' ? <Code2 size={15} /> : <ArrowRight size={15} />}
-            {action.kind === 'focus' ? '回到编辑器' : action.kind === 'coding-practice' ? '去选题' : '开始'}
-          </Button>
-          {dueCount > 0 && <span className="text-meta text-text-secondary">另有 {dueCount} 项到期复习，先处理最上面这一项。</span>}
-        </div>
-        {!input.teachingReadable && (
-          <p role="alert" className="mt-4 rounded-card border border-warning/40 bg-surface-soft px-3 py-2 text-meta leading-5 text-text-secondary">
-            本机教学进度无法读取，原值已保留、不会自动重建。可以先试用课程，但这次试用不会保存。
-          </p>
-        )}
-      </section>
+      <div className="space-y-4">
+        <LearningNextAction
+          kindLabel={ACTION_LABEL[action.kind]}
+          title={action.title}
+          reason={action.reason}
+          meta={lesson && stepPosition !== null
+            ? <span>第 {stepPosition + 1} / {lesson.steps.length} 步 · {lesson.steps[stepPosition]?.title}</span>
+            : undefined}
+          primaryLabel={action.kind === 'focus' ? '回到编辑器' : action.kind === 'coding-practice' ? '去选题' : '开始'}
+          primaryIcon={action.kind === 'focus' ? <RotateCcw size={15} /> : action.kind === 'coding-practice' ? <Code2 size={15} /> : <ArrowRight size={15} />}
+          onPrimary={() => openAction(action)}
+          trailingNote={dueCount > 0 ? `另有 ${dueCount} 项到期复习，先处理最上面这一项。` : undefined}
+          notice={!input.teachingReadable
+            ? (
+              <p role="alert" className="rounded-teach-card border border-warning/40 bg-teach-canvas px-3 py-2 text-[12px] leading-5 text-teach-ink-2">
+                本机教学进度无法读取，原值已保留、不会自动重建。可以先试用课程，但这次试用不会保存。
+              </p>
+            )
+            : undefined}
+        />
 
-      <section className="mt-4 grid gap-3 sm:grid-cols-3">
-        <QuickCard
-          icon={<Code2 size={16} />}
-          title="直接选题"
-          description="打开题库，选一道新题开始编码练习。"
-          disabled={focusing}
-          actionLabel="打开题库"
-          onClick={() => navigate('/workspace', { state: { openPanel: 'problem' } })}
-        />
-        <QuickCard
-          icon={<History size={16} />}
-          title="学习记录"
-          description="回看练习、复盘笔记、任务板和进度。"
-          actionLabel="查看记录"
-          onClick={() => navigate('/learning/dashboard')}
-        />
-        <QuickCard
-          icon={<Sparkles size={16} />}
-          title={input.guidedAvailable ? '继续引导式学习' : '引导式学习'}
-          description={focusing ? '专注中不打开 AI 引导。' : '先讲解、再作答的旧引导会话仍可继续。'}
-          disabled={focusing}
-          actionLabel={input.guidedAvailable ? '继续引导' : '打开引导'}
-          onClick={() => navigate('/learning/guided')}
-        />
-      </section>
+        <LearningProgressSummary progress={input.progress ?? null} />
+        <QuickEntryGrid entries={quickEntries} />
+        <ReviewDueCard items={dueItems} onOpen={openDueItem} />
 
-      <p className="mt-4 text-[11px] leading-5 text-text-muted">
-        首页只选择下一步，不复制题目草稿、聊天或复习记录；原始数据仍由各自页面保存。
-      </p>
+        <p className="text-[11px] leading-5 text-teach-ink-3">
+          首页只选择下一步，不复制题目草稿、聊天或复习记录；原始数据仍由各自页面保存。
+        </p>
+      </div>
     </PageShell>
-  )
-}
-
-function QuickCard({ icon, title, description, actionLabel, disabled = false, onClick }: {
-  icon: ReactNode
-  title: string
-  description: string
-  actionLabel: string
-  disabled?: boolean
-  onClick: () => void
-}) {
-  return (
-    <div className="flex min-w-0 flex-col rounded-card border border-border bg-surface p-4">
-      <span className="grid h-8 w-8 place-items-center rounded-[8px] border border-border bg-surface-soft text-text-secondary">{icon}</span>
-      <h3 className="mt-3 text-body font-medium text-text-primary">{title}</h3>
-      <p className="mt-1 flex-1 text-meta leading-5 text-text-secondary">{description}</p>
-      <Button size="sm" className="mt-3 self-start" disabled={disabled} onClick={onClick}>{actionLabel}</Button>
-    </div>
   )
 }
