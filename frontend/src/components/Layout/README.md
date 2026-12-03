@@ -631,7 +631,7 @@ const NAV_ITEMS = [
 ] as const
 ```
 
-`Sidebar` and `MobileTabBar` both map this shape through `NavLink`. `end={to === '/home'}` prevents `/home` from matching every nested path; both components also mark `/learning/lesson/*` and `/learning/guided` as the active「学习」entry.
+`Sidebar` and `MobileTabBar` both derive active state from `navRoutes.ts` (`isNavActive` / `isLearningRoute`) and render `Link` with `aria-current="page"`. `/home` plus every `/learning/*` route — lesson, guided and `/learning/dashboard` — marks the「学习」entry active; no extra top-level item is added.
 
 ---
 

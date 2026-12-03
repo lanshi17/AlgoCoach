@@ -85,7 +85,7 @@ export default function LearningSpacePage() {
 
   return (
     <PageShell
-      title="学习空间"
+      title="学习记录"
       icon={<LayoutDashboard size={18} />}
       actions={<>
         {nextTeachingLesson && <Button size="sm" variant="secondary" onClick={() => navigate(`/learning/lesson/${encodeURIComponent(nextTeachingLesson.id)}`)}><BookOpen size={15} />继续内置课程</Button>}

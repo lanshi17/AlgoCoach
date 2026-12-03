@@ -26,3 +26,21 @@ it('owns the single theme control for every route', () => {
   act(() => root.unmount())
   element.remove()
 })
+
+it('marks the learning entry active on the learning records route', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  const element = document.createElement('div')
+  document.body.appendChild(element)
+  const root = createRoot(element)
+  act(() => root.render(
+    <MemoryRouter initialEntries={['/learning/dashboard']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <Sidebar />
+    </MemoryRouter>,
+  ))
+
+  const learning = element.querySelector<HTMLAnchorElement>('a[href="/home"]')
+  expect(learning?.getAttribute('aria-current')).toBe('page')
+  act(() => root.unmount())
+  element.remove()
+})

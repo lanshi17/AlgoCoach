@@ -1,7 +1,8 @@
 import { useShallow } from 'zustand/react/shallow'
 import { BarChart3, BookOpen, ChevronLeft, ChevronRight, Code2, LayoutDashboard, Moon, Settings, Sun, Trophy } from 'lucide-react'
-import { NavLink, useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useAppStore } from '@/stores/useAppStore'
+import { isNavActive } from './navRoutes'
 
 type NavItem = { to: string; icon: typeof Code2; label: string }
 
@@ -53,8 +54,6 @@ export default function Sidebar() {
   })))
   const compactRoute = pathname.startsWith('/workspace')
   const expanded = !compactRoute && sidebarExpanded
-  // Lesson and guided routes belong to the learning area without a new top-level entry.
-  const learningRoute = pathname === '/home' || pathname.startsWith('/learning/lesson') || pathname.startsWith('/learning/guided')
 
   const rowClass = (active: boolean) =>
     `relative flex h-10 items-center rounded-md text-body font-medium transition-colors duration-150
@@ -85,47 +84,39 @@ export default function Sidebar() {
               ? <p className="px-3 pb-1.5 text-label font-medium text-text-muted">{group.label}</p>
               : index > 0 && <div className="mx-2 mb-3 border-t border-border" />}
             <div className="flex flex-col gap-0.5">
-              {group.items.map(({ to, icon: Icon, label }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  end={to === '/home'}
-                  title={expanded ? undefined : label}
-                  aria-label={expanded ? undefined : label}
-                  className={({ isActive }) => rowClass(to === '/home' ? learningRoute : isActive)}
-                >
-                  {({ isActive: navActive }) => {
-                    const active = to === '/home' ? learningRoute : navActive
-                    return (
-                      <>
-                        {active && <span className="absolute left-0 top-2.5 bottom-2.5 w-[2px] rounded-full bg-accent" />}
-                        <Icon size={18} className={`shrink-0 ${active ? 'text-accent' : 'text-text-muted'}`} />
-                        {expanded && <span className="min-w-0 truncate">{label}</span>}
-                      </>
-                    )
-                  }}
-                </NavLink>
-              ))}
+              {group.items.map(({ to, icon: Icon, label }) => {
+                const active = isNavActive(to, pathname)
+                return (
+                  <Link
+                    key={to}
+                    to={to}
+                    title={expanded ? undefined : label}
+                    aria-label={expanded ? undefined : label}
+                    aria-current={active ? 'page' : undefined}
+                    className={rowClass(active)}
+                  >
+                    {active && <span className="absolute left-0 top-2.5 bottom-2.5 w-[2px] rounded-full bg-accent" />}
+                    <Icon size={18} className={`shrink-0 ${active ? 'text-accent' : 'text-text-muted'}`} />
+                    {expanded && <span className="min-w-0 truncate">{label}</span>}
+                  </Link>
+                )
+              })}
             </div>
           </div>
         ))}
 
         <div className="mt-5">
           {expanded && <p className="px-3 pb-1.5 text-label font-medium text-text-muted">系统</p>}
-          <NavLink
+          <Link
             to={SETTINGS_ITEM.to}
             title={expanded ? undefined : SETTINGS_ITEM.label}
             aria-label={expanded ? undefined : SETTINGS_ITEM.label}
-            className={({ isActive }) => rowClass(isActive)}
+            aria-current={isNavActive(SETTINGS_ITEM.to, pathname) ? 'page' : undefined}
+            className={rowClass(isNavActive(SETTINGS_ITEM.to, pathname))}
           >
-            {({ isActive }) => (
-              <>
-                {isActive && <span className="absolute left-0 top-2.5 bottom-2.5 w-[2px] rounded-full bg-accent" />}
-                <Settings size={18} className={`shrink-0 ${isActive ? 'text-accent' : 'text-text-muted'}`} />
-                {expanded && <span className="min-w-0 truncate">{SETTINGS_ITEM.label}</span>}
-              </>
-            )}
-          </NavLink>
+            <Settings size={18} className={`shrink-0 ${isNavActive(SETTINGS_ITEM.to, pathname) ? 'text-accent' : 'text-text-muted'}`} />
+            {expanded && <span className="min-w-0 truncate">{SETTINGS_ITEM.label}</span>}
+          </Link>
         </div>
       </nav>
 
