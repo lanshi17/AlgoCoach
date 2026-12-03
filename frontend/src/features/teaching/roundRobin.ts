@@ -151,10 +151,10 @@ export function runRoundRobin(processes: readonly ProcessInput[], quantum: numbe
     slices.push({ id: current.id, start, end })
     time = end
     const arrived = enqueueArrivals(end)
-    // New arrivals join ahead of processes that were already waiting; the
-    // interrupted process goes last. This is the order the lesson fixture uses.
+    // FIFO: processes already waiting keep their place, new arrivals join
+    // behind them, and the interrupted process goes last.
     const requeued = current.remaining > 0 ? [current] : []
-    waiting.splice(0, waiting.length, ...arrived, ...waiting, ...requeued)
+    waiting.splice(0, waiting.length, ...waiting, ...arrived, ...requeued)
     if (current.remaining === 0) {
       finished += 1
       finishTimes[current.id] = end

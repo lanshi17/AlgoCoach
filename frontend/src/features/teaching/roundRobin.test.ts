@@ -24,6 +24,19 @@ describe('round robin fixture A(0,5) B(1,3) C(2,1)', () => {
     expect(run.switches).toBe(3)
   })
 
+  it('appends concurrent and later arrivals behind existing waiters', () => {
+    const run = runRoundRobin([
+      { id: 'A', arrival: 0, burst: 4 },
+      { id: 'B', arrival: 0, burst: 1 },
+      { id: 'C', arrival: 1, burst: 1 },
+    ], 2)
+    expect(run.slices.map(slice => `${slice.id}[${slice.start},${slice.end})`)).toEqual([
+      'A[0,2)', 'B[2,3)', 'C[3,4)', 'A[4,6)',
+    ])
+    expect(run.snapshots[1]).toEqual({ time: 2, running: 'B', ready: ['C', 'A'] })
+    expect(run.snapshots[2]).toEqual({ time: 3, running: 'C', ready: ['A'] })
+  })
+
   it('reads the ready queue from the same snapshot as each slice', () => {
     const run = runRoundRobin(FIXTURE_PROCESSES, 2)
     expect(run.snapshots[0]).toEqual({ time: 0, running: 'A', ready: [] })

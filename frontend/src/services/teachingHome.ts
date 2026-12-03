@@ -4,7 +4,7 @@ import {
   dueTeachingReviews, readTeachingRecord, type TeachingRecord,
 } from './teachingSession'
 import { peekGuidedSession } from './guidedSession'
-import { findTeachingLesson, resumeStepFor, TEACHING_LESSONS } from '@/features/teaching/courses'
+import { findTeachingLesson, nextLessonFor, normalizeLessonProgress } from '@/features/teaching/courses'
 import { teachingReviewReason } from '@/features/teaching/relations'
 
 export interface LearningLessonCandidate {
@@ -199,12 +199,12 @@ export function buildLearningActionInput(now: Date): LearningActionInput {
   const lessons: LearningLessonCandidate[] = []
   if (record) {
     for (const [lessonId, progress] of Object.entries(record.lessons)) {
-      const definition = findTeachingLesson(lessonId)
-      if (!definition || progress.status !== 'in_progress') continue
+      const normalized = normalizeLessonProgress(lessonId, progress)
+      if (!normalized || normalized.completed) continue
       lessons.push({
         lessonId,
-        title: definition.title,
-        stepId: resumeStepFor(lessonId, progress.contentVersion, progress.stepId, progress.status),
+        title: normalized.lesson.title,
+        stepId: normalized.stepId,
         updatedAt: progress.updatedAt,
       })
     }
@@ -212,13 +212,8 @@ export function buildLearningActionInput(now: Date): LearningActionInput {
 
   let nextLesson: { lessonId: string; title: string } | null = null
   if (record && Object.keys(record.lessons).length) {
-    for (const definition of TEACHING_LESSONS) {
-      const progress = record.lessons[definition.id]
-      if (progress?.status === 'completed') continue
-      if (progress) break
-      nextLesson = { lessonId: definition.id, title: definition.title }
-      break
-    }
+    const next = nextLessonFor(record)
+    if (next) nextLesson = { lessonId: next.id, title: next.title }
   }
 
   const problem = state.activeProblem
@@ -256,7 +251,7 @@ export function buildLearningActionInput(now: Date): LearningActionInput {
         reason: teachingReviewReason(record, card.lessonId),
       })),
     teachingReadable: read.status !== 'unreadable',
-    introSeen: Boolean(record && Object.keys(record.lessons).length > 0),
+    introSeen: Boolean(record && Object.keys(record.lessons).some(lessonId => findTeachingLesson(lessonId) !== null)),
     nextLesson,
   }
 }

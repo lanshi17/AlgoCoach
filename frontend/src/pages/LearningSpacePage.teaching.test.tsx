@@ -27,18 +27,7 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-it('enters the next built-in course from learning records without a new top-level nav', async () => {
-  const created = commitTeachingRecord(record => ({
-    ...record,
-    lessons: {
-      ...record.lessons,
-      'bfs-foundations': {
-        contentVersion: 2, stepId: 'recap', status: 'completed',
-        updatedAt: '2026-01-01T00:00:00.000Z', draft: {}, attemptsByStep: {},
-      },
-    },
-  }))
-  expect(created.ok).toBe(true)
+async function renderDashboard() {
   const element = document.createElement('div')
   document.body.appendChild(element)
   const root = createRoot(element)
@@ -59,6 +48,39 @@ it('enters the next built-in course from learning records without a new top-leve
   const button = Array.from(element.querySelectorAll('button')).find(item => item.textContent?.includes('继续内置课程'))
   expect(button).toBeDefined()
   act(() => button!.click())
+  return { element, root }
+}
+
+it('enters the next built-in course from learning records without a new top-level nav', async () => {
+  const created = commitTeachingRecord(record => ({
+    ...record,
+    lessons: {
+      ...record.lessons,
+      'bfs-foundations': {
+        contentVersion: 2, stepId: 'recap', status: 'completed',
+        updatedAt: '2026-01-01T00:00:00.000Z', draft: {}, attemptsByStep: {},
+      },
+    },
+  }))
+  expect(created.ok).toBe(true)
+  const { element, root } = await renderDashboard()
   expect(element.querySelector('[data-testid="destination"]')?.textContent).toBe('/learning/lesson/round-robin')
+  act(() => root.unmount())
+})
+
+it('keeps a completed P1 intro resumable instead of entering the next course', async () => {
+  const created = commitTeachingRecord(record => ({
+    ...record,
+    lessons: {
+      ...record.lessons,
+      'bfs-foundations': {
+        contentVersion: 1, stepId: 'intro', status: 'completed',
+        updatedAt: '2026-01-01T00:00:00.000Z', draft: {}, attemptsByStep: {},
+      },
+    },
+  }))
+  expect(created.ok).toBe(true)
+  const { element, root } = await renderDashboard()
+  expect(element.querySelector('[data-testid="destination"]')?.textContent).toBe('/learning/lesson/bfs-foundations')
   act(() => root.unmount())
 })

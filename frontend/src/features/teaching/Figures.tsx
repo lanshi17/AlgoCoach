@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   cellKey, cellLabel, isWall, type Cell, type MazeInput, type MazeRun,
 } from './bfsLesson'
-import type { RoundRobinRun } from './roundRobin'
+import { formatSlice, type RoundRobinRun } from './roundRobin'
+import StepControls from './StepControls'
 
 const CELL = 88
 const GAP = 12
@@ -188,12 +189,16 @@ export function WeightedDiagram({
 }
 
 export function RoundRobinTimeline({ run, title }: { run: RoundRobinRun; title: string }) {
+  const [activeIndex, setIndex] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const slice = run.slices[activeIndex]
+  const snapshot = run.snapshots[activeIndex]
   const summary = `时间片 ${run.quantum}，总时间 ${run.totalTime}，切换 ${run.switches} 次`
   return (
     <div className="min-w-0">
       <p className="text-meta font-medium text-text-primary">{title}</p>
       <p className="mt-0.5 text-[11px] tabular-nums text-text-secondary">{summary}；切换成本记为 0。</p>
-      <div role="img" aria-label={`${title}：${run.slices.map(slice => `${slice.id ?? '空闲'} ${slice.start} 到 ${slice.end}`).join('；')}`}
+      <div role="img" aria-label={summary}
         className="mt-2 flex w-full overflow-hidden rounded-md border border-border">
         {run.slices.map((slice, index) => (
           <span
@@ -204,21 +209,17 @@ export function RoundRobinTimeline({ run, title }: { run: RoundRobinRun; title: 
                 ? 'rgb(var(--surface-muted-rgb))'
                 : `rgb(var(--accent-rgb) / ${0.12 + (slice.id.charCodeAt(0) % 4) * 0.05})`,
             }}
-            className="flex min-w-0 items-center justify-center overflow-hidden border-r border-border px-0.5 py-2 text-[11px] last:border-r-0"
+            className={`flex min-w-0 items-center justify-center overflow-hidden border-r border-border px-0.5 py-2 text-[11px] last:border-r-0 ${index === activeIndex ? 'font-semibold ring-2 ring-inset ring-accent' : ''}`}
           >
             <span className="truncate">{slice.id ?? '空闲'}</span>
             <span className="sr-only"> {slice.start} 到 {slice.end}</span>
           </span>
         ))}
       </div>
-      <ol className="mt-2 space-y-1 text-[11px] leading-5 text-text-secondary">
-        {run.snapshots.map((snapshot, index) => (
-          <li key={`${snapshot.time}-${index}`} className="break-words">
-            <span className="tabular-nums text-text-muted">t={snapshot.time}</span>
-            {' '}运行 {snapshot.running ?? '空闲'}；就绪队列：{snapshot.ready.length ? snapshot.ready.join(' → ') : '空'}
-          </li>
-        ))}
-      </ol>
+      <StepControls index={activeIndex} total={run.snapshots.length} playing={playing} onIndexChange={setIndex} onPlayingChange={setPlaying} label={`${title}步进`} className="mt-2" />
+      <p aria-live={playing ? 'off' : 'polite'} className="mt-2 break-words text-[11px] leading-5 text-text-secondary">
+        <span className="tabular-nums text-text-muted">t={snapshot.time}</span>{' '}当前片段：{formatSlice(slice)}；就绪队列：{snapshot.ready.join(' → ') || '空'}
+      </p>
     </div>
   )
 }

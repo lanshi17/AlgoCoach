@@ -9,6 +9,7 @@ import { findTeachingLesson } from '@/features/teaching/courses'
 afterEach(() => {
   vi.restoreAllMocks()
   localStorage.clear()
+  vi.unstubAllGlobals()
   sessionStorage.clear()
   document.body.innerHTML = ''
 })
@@ -36,6 +37,13 @@ function button(element: HTMLElement, label: string): HTMLButtonElement {
   return found
 }
 
+function advanceLesson(element: HTMLElement) {
+  const footer = Array.from(element.querySelectorAll('button')).find(item =>
+    item.textContent === '下一步' && !item.closest('[aria-label$="步进"]'))
+  if (!footer) throw new Error('missing lesson progression button')
+  act(() => footer.click())
+}
+
 function cell(element: HTMLElement, label: string): SVGGElement {
   const found = Array.from(element.querySelectorAll<SVGGElement>('g[role="button"]'))
     .find(item => item.getAttribute('aria-label')?.includes(label))
@@ -56,7 +64,7 @@ function setSelect(select: HTMLSelectElement, value: string) {
   act(() => select.dispatchEvent(new Event('change', { bubbles: true })))
 }
 
-function seedStep(stepId: string, lessonId = 'bfs-foundations') {
+function seedStep(stepId: string, lessonId = 'bfs-foundations', status: 'in_progress' | 'completed' = 'in_progress') {
   const contentVersion = findTeachingLesson(lessonId)!.contentVersion
   const created = commitTeachingRecord(record => ({
     ...record,
@@ -65,7 +73,7 @@ function seedStep(stepId: string, lessonId = 'bfs-foundations') {
       [lessonId]: {
         contentVersion,
         stepId,
-        status: 'in_progress',
+        status,
         updatedAt: new Date().toISOString(),
         draft: {},
         attemptsByStep: {},
@@ -110,7 +118,9 @@ it('keeps the first route while accepting both shortest and longer legal routes'
   seedStep('word-transfer')
   const { element, root } = renderLesson('/learning/lesson/bfs-foundations')
   const changes = element.querySelectorAll<HTMLInputElement>('input[inputmode="numeric"]')[0]
-  const route = element.querySelector<HTMLInputElement>('input[placeholder="hit → hot → dot → dog → cog"]')!
+  const route = element.querySelector<HTMLInputElement>('input[placeholder="起点 → 中间词 → 终点"]')!
+  expect(route.value).toBe('')
+  expect(element.innerHTML).not.toMatch(/hit\s*→\s*hot\s*→\s*(dot|lot)\s*→/)
 
   setInput(changes, '2')
   setInput(route, 'hit dot cog')
@@ -190,6 +200,36 @@ it('answers a due review first and only advances the card after self-rating', ()
   act(() => root.unmount())
 })
 
+it('preserves the first saved review answer when a stale second page submits, and restores it on reopen', () => {
+  const past = new Date(Date.now() - 2 * 86400000)
+  expect(commitTeachingRecord(record => ensureTeachingReviewCard(record, {
+    lessonId: 'bfs-foundations', relationId: 'bfs-equal-cost-shortest-path', variantId: 'weighted-sxt', now: past,
+  })).ok).toBe(true)
+  const cardId = teachingReviewCardId('bfs-foundations', 'bfs-equal-cost-shortest-path', 'weighted-sxt')
+  const path = `/learning/lesson/bfs-foundations?review=${encodeURIComponent(cardId)}`
+  const first = renderLesson(path)
+  const stale = renderLesson(path)
+  for (const [page, cost] of [[first, '2'], [stale, '5']] as const) {
+    const fields = page.element.querySelectorAll<HTMLInputElement>('input[inputmode="numeric"]')
+    setInput(fields[0], '1')
+    setInput(fields[1], cost)
+    setSelect(page.element.querySelector<HTMLSelectElement>('select')!, 'positive')
+  }
+  act(() => button(first.element, '提交答案').click())
+  act(() => button(stale.element, '提交答案').click())
+  expect(stale.element.querySelector('[role="alert"]')).not.toBeNull()
+  expect(stale.element.textContent).not.toContain('刚才回想得怎么样')
+  act(() => { first.root.unmount(); stale.root.unmount() })
+
+  const refreshed = renderLesson(path)
+  expect(refreshed.element.textContent).toContain('正确：最少 1 条边，最低总代价 2')
+  act(() => button(refreshed.element, '想起来了').click())
+  const saved = readTeachingRecord()
+  if (saved.status !== 'ready') throw new Error('missing review')
+  expect(saved.record.reviewCards[cardId].card.reviewCount).toBe(1)
+  act(() => refreshed.root.unmount())
+})
+
 it('explains an unknown course and leaves the record untouched', () => {
   const { element, root } = renderLesson('/learning/lesson/unknown-course')
   expect(element.textContent).toContain('没有找到这门课')
@@ -201,24 +241,44 @@ it('allows a temporary trial without overwriting an unreadable record', () => {
   localStorage.setItem('algocoach.teaching', '{broken')
   const { element, root } = renderLesson('/learning/lesson/bfs-foundations')
   expect(element.textContent).toContain('本机教学进度无法读取')
-  expect(localStorage.getItem('algocoach.teaching')).toBe('{broken')
   act(() => cell(element, '第 1 行第 3 列').dispatchEvent(new MouseEvent('click', { bubbles: true })))
   act(() => button(element, '提交预测').click())
+  advanceLesson(element)
+  act(() => button(element, '记录这次观察').click())
+  advanceLesson(element)
+  act(() => button(element, '填入合法偏长示例').click())
+  act(() => button(element, '提交路线').click())
+  advanceLesson(element)
+  const numbers = element.querySelectorAll<HTMLInputElement>('input[inputmode="numeric"]')
+  setInput(numbers[0], '1')
+  setInput(numbers[1], '2')
+  setSelect(element.querySelector<HTMLSelectElement>('select')!, 'positive')
+  act(() => button(element, '提交判断').click())
+  advanceLesson(element)
+  act(() => button(element, '完成此课').click())
+  expect(element.textContent).toContain('进度和复习卡都不会保存')
+  expect(element.textContent).not.toContain('复习卡会在到期后')
   expect(localStorage.getItem('algocoach.teaching')).toBe('{broken')
   act(() => root.unmount())
 })
 
 
-it('pauses and resets the maze input without clearing submitted evidence', () => {
+it('clears an old observation when the maze changes but keeps the recorded attempt', () => {
   seedStep('maze-trace')
   const { element, root } = renderLesson('/learning/lesson/bfs-foundations')
-  const cellLabel = () => element.querySelector('[aria-label*="第 1 行第 2 列"]')?.getAttribute('aria-label')
-  expect(cellLabel()).toContain('通路')
+  const player = element.querySelector<HTMLElement>('[aria-label="迷宫遍历步进"]')!
+  act(() => button(player, '下一步').click())
+  act(() => button(element, '记录这次观察').click())
+  expect(element.textContent).toContain('出口最短距离是 4')
   act(() => cell(element, '第 1 行第 2 列').dispatchEvent(new MouseEvent('click', { bubbles: true })))
-  expect(cellLabel()).toContain('墙')
+  act(() => cell(element, '第 2 行第 1 列').dispatchEvent(new MouseEvent('click', { bubbles: true })))
+  expect(element.textContent).toContain('出口距离不可达')
+  expect(element.textContent).not.toContain('出口最短距离是 4')
+  expect(element.textContent).toContain('首答：')
+  expect(element.textContent).toContain('exitDistance=4')
+  expect(player.textContent).toContain('第 1 / 2 步')
   act(() => button(element, '重置迷宫').click())
-  expect(cellLabel()).toContain('通路')
-  expect(button(element, '下一步')).toBeDefined()
+  expect(element.textContent).toContain('出口距离4')
   act(() => root.unmount())
 })
 
@@ -233,6 +293,12 @@ it('runs both round-robin timelines from one batch and rejects invalid input in 
   expect(element.textContent).toContain('首次响应时间 = 第一次运行时刻 − 到达时刻')
   expect(element.textContent).not.toContain('AC')
   expect(element.textContent).not.toContain('WA')
+  const player = element.querySelector('[aria-label="时间片 2步进"]') as HTMLElement
+  const next = button(player, '下一步')
+  expect(element.textContent).toContain('当前片段：A[0,2)；就绪队列：空')
+  act(() => next.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
+  expect(player.textContent).toContain('第 2 / 6 步')
+  expect(element.textContent).toContain('当前片段：B[2,4)；就绪队列：C → A')
 
   const processes = element.querySelector<HTMLTextAreaElement>('textarea')!
   setInput(processes, 'A 0 5\nA 1 3')
@@ -249,5 +315,81 @@ it('runs both round-robin timelines from one batch and rejects invalid input in 
     outcome: 'observed',
     answer: { quantumA: 2, switchesA: 5, quantumB: 4, switchesB: 3 },
   })
+  advanceLesson(element)
+  act(() => button(element, '完成此课').click())
+  expect(element.textContent).toContain('已学完此课')
+  expect(element.textContent).toContain('首次响应是第一次运行时刻减去到达时刻')
+  expect(element.textContent).not.toContain('提交预测')
+  act(() => root.unmount())
+
+  const resumed = renderLesson('/learning/lesson/round-robin')
+  expect(resumed.element.textContent).toContain('首次响应是第一次运行时刻减去到达时刻')
+  expect(resumed.element.textContent).not.toContain('提交预测')
+  const completed = readTeachingRecord()
+  if (completed.status !== 'ready') throw new Error('missing completion')
+  expect(completed.record.lessons['round-robin']).toMatchObject({ status: 'completed', stepId: 'rr-recap' })
+  act(() => resumed.root.unmount())
+})
+
+it('restores an older round-robin completion to the recap rather than reopening the prediction', () => {
+  seedStep('recap', 'round-robin', 'completed')
+  const { element, root } = renderLesson('/learning/lesson/round-robin')
+  expect(element.textContent).toContain('已学完此课')
+  expect(element.textContent).toContain('首次响应是第一次运行时刻减去到达时刻')
+  expect(element.textContent).not.toContain('提交预测')
+  act(() => root.unmount())
+})
+
+it('keeps both round-robin timelines stepable with reduced motion', () => {
+  vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }))
+  seedStep('rr-experiment', 'round-robin')
+  const { element, root } = renderLesson('/learning/lesson/round-robin')
+  act(() => button(element, '运行两种时间片').click())
+  for (const quantum of [2, 4]) {
+    const player = element.querySelector<HTMLElement>(`[aria-label="时间片 ${quantum}步进"]`)!
+    expect(Array.from(player.querySelectorAll('button'), item => item.textContent)).not.toContain('播放')
+    act(() => button(player, '下一步').click())
+    expect(player.textContent).toContain('第 2 /')
+  }
+  expect(element.textContent).toContain('当前片段：B[2,4)；就绪队列：C → A')
+  expect(element.textContent).toContain('当前片段：B[4,7)；就绪队列：C → A')
+  act(() => root.unmount())
+})
+
+it('persists revealed guidance before accepting a first answer after reload', () => {
+  seedStep('weighted-boundary')
+  const initial = renderLesson('/learning/lesson/bfs-foundations')
+  act(() => button(initial.element, '提示 1').click())
+  act(() => button(initial.element, '提示 2').click())
+  act(() => initial.root.unmount())
+
+  const resumed = renderLesson('/learning/lesson/bfs-foundations')
+  expect(resumed.element.textContent).toContain('已看过部分答案')
+  const numbers = resumed.element.querySelectorAll<HTMLInputElement>('input[inputmode="numeric"]')
+  setInput(numbers[0], '1')
+  setInput(numbers[1], '2')
+  setSelect(resumed.element.querySelector<HTMLSelectElement>('select')!, 'positive')
+  act(() => button(resumed.element, '提交判断').click())
+  const read = readTeachingRecord()
+  if (read.status !== 'ready') throw new Error('missing answer')
+  expect(read.record.lessons['bfs-foundations'].attemptsByStep['weighted-boundary'].first)
+    .toMatchObject({ outcome: 'matched', assistance: 'revealed' })
+  act(() => resumed.root.unmount())
+})
+
+it('refuses to submit into a different workspace even if both records have the same revision', () => {
+  seedStep('maze-predict')
+  const original = localStorage.getItem('algocoach.teaching')
+  const { element, root } = renderLesson('/learning/lesson/bfs-foundations')
+  localStorage.setItem('algocoach.workspaceId', 'other')
+  seedStep('maze-trace')
+  const other = localStorage.getItem('algocoach.teaching.other')
+
+  act(() => button(element, '提交预测').click())
+
+  expect(element.querySelector('[role="alert"]')?.textContent).toContain('已切换工作区')
+  expect(element.textContent).not.toContain('首答：')
+  expect(localStorage.getItem('algocoach.teaching')).toBe(original)
+  expect(localStorage.getItem('algocoach.teaching.other')).toBe(other)
   act(() => root.unmount())
 })

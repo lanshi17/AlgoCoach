@@ -1,11 +1,15 @@
-import type { TeachingAttemptKind, TeachingRecord } from '@/services/teachingSession'
+import type { TeachingAttemptKind, TeachingLessonProgress, TeachingRecord } from '@/services/teachingSession'
 
 export interface TeachingStepDefinition {
   id: string
   title: string
   kind: TeachingAttemptKind
   prompt: string
-  /** Two fixed levels: point at the quantity, then state the rule. Never the answer itself. */
+  /**
+   * Two fixed levels: first point at the quantity, then state the rule.
+   * A second-level hint may reveal the rule the attempt is checking, so the
+   * attempt that uses it must be recorded as `revealed`, not unassisted.
+   */
   hints: readonly [string, string]
 }
 
@@ -116,15 +120,11 @@ export function findTeachingLesson(lessonId: string | undefined): TeachingLesson
   return TEACHING_LESSONS.find(lesson => lesson.id === lessonId) ?? null
 }
 
-export function nextTeachingLesson(lessonId: string): TeachingLessonDefinition | null {
-  const index = TEACHING_LESSONS.findIndex(lesson => lesson.id === lessonId)
-  return index >= 0 ? TEACHING_LESSONS[index + 1] ?? null : null
-}
-
 export function nextLessonFor(record: TeachingRecord | null): TeachingLessonDefinition | null {
   for (const lesson of TEACHING_LESSONS) {
     const progress = record?.lessons[lesson.id]
-    if (!progress || progress.status !== 'completed') return lesson
+    if (!progress) return lesson
+    if (!normalizeLessonProgress(lesson.id, progress)?.completed) return lesson
   }
   return null
 }
@@ -149,5 +149,34 @@ export function resumeStepFor(lessonId: string, contentVersion: number, stepId: 
     }
     return lesson.steps[0].id
   }
+  if (status === 'completed') return lesson.steps[lesson.steps.length - 1].id
   return lesson.steps.some(step => step.id === stepId) ? stepId : lesson.steps[0].id
+}
+
+export interface NormalizedLessonProgress {
+  lesson: TeachingLessonDefinition
+  stepId: string
+  completed: boolean
+  /** Saved progress belongs to an older content version. */
+  migrated: boolean
+}
+
+/**
+ * Single source for resuming and deciding completion: unknown lessons are
+ * ignored, older versions resume explicitly and never count as current
+ * completion (including a completed P1 single-step intro).
+ */
+export function normalizeLessonProgress(
+  lessonId: string,
+  progress: TeachingLessonProgress,
+): NormalizedLessonProgress | null {
+  const lesson = findTeachingLesson(lessonId)
+  if (!lesson) return null
+  const migrated = progress.contentVersion !== lesson.contentVersion
+  return {
+    lesson,
+    stepId: resumeStepFor(lessonId, progress.contentVersion, progress.stepId, progress.status),
+    completed: !migrated && progress.status === 'completed',
+    migrated,
+  }
 }

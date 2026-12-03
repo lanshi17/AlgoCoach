@@ -4,9 +4,10 @@ import { AlertCircle, ArrowLeft, Check, Lightbulb } from 'lucide-react'
 import Button from '@/components/Common/Button'
 import PageShell from '@/components/Common/PageShell'
 import { REVIEW_RATING_OPTIONS, type ReviewRating } from '@/services/deepTutorScheduler'
+import { getWorkspaceId } from '@/services/deepTutorCapabilities'
 import {
-  rateTeachingReview, readTeachingRecord, saveTeachingReviewAnswer, teachingRoundKey,
-  type TeachingAnswerValue, type TeachingReadResult, type TeachingReviewState,
+  rateTeachingReview, readTeachingRecord, saveTeachingReviewAnswer, saveTeachingReviewHint, teachingRoundKey,
+  type TeachingAnswerValue, type TeachingReadResult, type TeachingReviewFailureReason, type TeachingReviewState,
 } from '@/services/teachingSession'
 import type { TeachingLessonDefinition } from '@/features/teaching/courses'
 import { RoundRobinTimeline, WeightedDiagram } from '@/features/teaching/Figures'
@@ -34,26 +35,30 @@ interface ReviewState {
   form: ReviewForm
   hintLevel: 0 | 1 | 2
   saved: boolean
+  revision: number
+  expectedRound: string | null
 }
 
 const EMPTY_FORM: ReviewForm = { minEdges: '', minCost: '', equivalence: '', switches: '', lastProcess: '' }
 
 export default function TeachingReviewView({ lesson, cardId }: { lesson: TeachingLessonDefinition; cardId: string }) {
   const navigate = useNavigate()
+  const [workspace] = useState(() => getWorkspaceId())
   const [now] = useState(() => new Date())
-  const [initial] = useState(() => loadReviewState(cardId))
+  const [initial] = useState(() => loadReviewState(cardId, workspace))
   const [read, setRead] = useState<TeachingReadResult>(initial.read)
   const [form, setForm] = useState<ReviewForm>(initial.form)
   const [hintLevel, setHintLevel] = useState<0 | 1 | 2>(initial.hintLevel)
   const [saved, setSaved] = useState(initial.saved)
+  const [revision, setRevision] = useState(initial.revision)
   const [error, setError] = useState('')
   const [rated, setRated] = useState('')
+  const expectedRound = initial.expectedRound
 
   const record = read.status === 'ready' ? read.record : null
   const card = record?.reviewCards[cardId]
   const due = card ? Date.parse(card.card.due) <= now.getTime() : false
   const alreadyRated = Boolean(card?.lastRating)
-  const relationId = card?.relationId
 
   if (read.status === 'unreadable') {
     return <ReviewShell title="本机进度无法读取">
@@ -70,36 +75,74 @@ export default function TeachingReviewView({ lesson, cardId }: { lesson: Teachin
       <p>这张卡属于课程 {card.lessonId}，当前打开的是 {lesson.id}。</p>
     </ReviewShell>
   }
+  if (!lesson.review || card.relationId !== lesson.review.relationId || card.variantId !== lesson.review.variantId) {
+    return <ReviewShell title="复习卡与当前课程不匹配">
+      <p>这张卡的变式不属于当前课程定义；不会写入或推进本轮复习。</p>
+    </ReviewShell>
+  }
   if (!due) {
     return <ReviewShell title={alreadyRated ? '这一轮已经评分' : '这张卡还没到期'}>
       <p>{alreadyRated ? '复习计划已经推进，本次不会重复计入。' : `下次到期时间：${formatDate(card.card.due)}。`}</p>
+      {rated && <p role="status" className="mt-3 inline-flex items-center gap-1.5 text-meta text-success"><Check size={14} />{rated}</p>}
     </ReviewShell>
   }
 
+  const relationId = card.relationId
+  const knownRelation = relationId === 'bfs-equal-cost-shortest-path' || relationId === 'round-robin-quantum'
+
   const submitAnswer = () => {
+    if (!expectedRound) return
     const answer = answerFor(relationId, form)
     if (!answer) {
       setError('先把结构化答案填完整，再提交。')
       return
     }
-    const result = saveTeachingReviewAnswer(cardId, answer, hintLevel, new Date())
+    const result = saveTeachingReviewAnswer(cardId, answer, hintLevel, new Date(), {
+      workspaceId: workspace,
+      expectedRound,
+      expectedRevision: revision,
+    })
     if (!result.ok) {
-      setError(result.reason === 'not_due' ? '这张卡已经不在到期队列里。' : '未保存，请重试。')
+      setError(reviewFailureText(result.reason))
       return
     }
     setRead({ status: 'ready', record: result.record })
+    setRevision(result.record.revision)
     setSaved(true)
     setError('')
   }
 
-  const rate = (rating: ReviewRating) => {
-    const result = rateTeachingReview(cardId, rating, new Date())
+  const saveHint = (level: 1 | 2) => {
+    if (level <= hintLevel) return
+    setHintLevel(level)
+    if (!expectedRound) return
+    const result = saveTeachingReviewHint(cardId, level, new Date(), {
+      workspaceId: workspace,
+      expectedRound,
+      expectedRevision: revision,
+    })
     if (!result.ok) {
-      setError(result.reason === 'already_rated' ? '这一轮已经评分，不会重复推进。'
-        : result.reason === 'not_due' ? '这张卡已不在到期队列里。' : '未保存，请重试。')
+      setError(reviewFailureText(result.reason))
       return
     }
     setRead({ status: 'ready', record: result.record })
+    setRevision(result.record.revision)
+    setError('')
+  }
+
+  const rate = (rating: ReviewRating) => {
+    if (!expectedRound) return
+    const result = rateTeachingReview(cardId, rating, new Date(), {
+      workspaceId: workspace,
+      expectedRound,
+      expectedRevision: revision,
+    })
+    if (!result.ok) {
+      setError(reviewFailureText(result.reason))
+      return
+    }
+    setRead({ status: 'ready', record: result.record })
+    setRevision(result.record.revision)
     setRated(`已记录自评，下次到期：${formatDate(result.state.card.due)}。`)
     setError('')
   }
@@ -112,13 +155,15 @@ export default function TeachingReviewView({ lesson, cardId }: { lesson: Teachin
         <h2 className="mt-2 text-[18px] font-semibold tracking-title text-text-primary">{lesson.review?.title ?? '换一个条件再判断一次'}</h2>
         <p className="mt-2 text-meta leading-5 text-text-secondary">先作答；答题不等于已评分。看过反馈后，再用自评安排下次复习。</p>
 
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button type="button" disabled={saved} onClick={() => setHintLevel(1)} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-2.5 text-meta text-text-secondary hover:border-ink-450 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"><Lightbulb size={13} />提示 1</button>
-          {hintLevel >= 1 && <button type="button" disabled={saved} onClick={() => setHintLevel(2)} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-2.5 text-meta text-text-secondary hover:border-ink-450 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"><Lightbulb size={13} />提示 2</button>}
-        </div>
-        {hintLevel >= 1 && <p className="mt-2 text-meta leading-5 text-text-secondary">提示 1：{relationId === 'round-robin-quantum' ? '先找每个进程第一次占用 CPU 的时刻。' : '把直达和绕行分别数边数、加代价。'}</p>}
-        {hintLevel >= 2 && <p className="mt-1 text-meta leading-5 text-text-secondary">提示 2：{relationId === 'round-robin-quantum' ? '时间片 3 的片段是 A[0,3)、B[3,6)、C[6,7)、A[7,9)。' : 'S→T 一条边、代价 5；S→X→T 两条边、代价 2。'}</p>}
-        {hintLevel > 0 && <p className="mt-1 text-[11px] text-text-muted">这一轮会记为「有提示」，不会当作无提示证据。</p>}
+        {knownRelation && <>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button type="button" disabled={saved} onClick={() => saveHint(1)} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-2.5 text-meta text-text-secondary hover:border-ink-450 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"><Lightbulb size={13} />提示 1</button>
+            {hintLevel >= 1 && <button type="button" disabled={saved} onClick={() => saveHint(2)} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-2.5 text-meta text-text-secondary hover:border-ink-450 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"><Lightbulb size={13} />提示 2</button>}
+          </div>
+          {hintLevel >= 1 && <p className="mt-2 text-meta leading-5 text-text-secondary">提示 1：{relationId === 'round-robin-quantum' ? '先找每个进程第一次占用 CPU 的时刻。' : '把直达和绕行分别数边数、加代价。'}</p>}
+          {hintLevel >= 2 && <p className="mt-1 text-meta leading-5 text-text-secondary">提示 2：{relationId === 'round-robin-quantum' ? '时间片 3 的片段是 A[0,3)、B[3,6)、C[6,7)、A[7,9)。' : 'S→T 一条边、代价 5；S→X→T 两条边、代价 2。'}</p>}
+          {hintLevel > 0 && <p className="mt-1 text-[11px] text-text-muted">这一轮会记为「有提示」，不会当作无提示证据。</p>}
+        </>}
 
         <fieldset disabled={saved} className="mt-4 min-w-0 border-0 p-0">
           {relationId === 'bfs-equal-cost-shortest-path' ? (
@@ -138,18 +183,18 @@ export default function TeachingReviewView({ lesson, cardId }: { lesson: Teachin
           )}
         </fieldset>
 
-        {!saved && relationId && (
+        {!saved && knownRelation && (
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="primary" onClick={submitAnswer}>提交答案</Button>
             <Button onClick={() => navigate('/home')}>跳过这次，不改计划</Button>
           </div>
         )}
 
-        {saved && relationId && (
+        {saved && knownRelation && (
           <ReviewFeedback relationId={relationId} form={form} />
         )}
 
-        {saved && !rated && (
+        {saved && !rated && knownRelation && (
           <div className="mt-4 border-t border-border pt-3">
             <p className="text-meta font-medium text-text-primary">刚才回想得怎么样？</p>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -272,15 +317,44 @@ function reviewFeedback(relationId: string, answer: TeachingAnswerValue | null):
   return { ok: false, text: '未知复习变体。' }
 }
 
-function loadReviewState(cardId: string): ReviewState {
-  const read = readTeachingRecord()
+function loadReviewState(cardId: string, workspaceId: string): ReviewState {
+  const read = readTeachingRecord(workspaceId)
   const card: TeachingReviewState | undefined = read.status === 'ready' ? read.record.reviewCards[cardId] : undefined
-  const round = card?.round && card.round.roundKey === teachingRoundKey(cardId, card.card.due) ? card.round : undefined
+  const expectedRound = card ? teachingRoundKey(cardId, card.card.due) : null
+  const round = card?.round && card.round.roundKey === expectedRound ? card.round : undefined
+  const pendingHint = card?.pendingHint && card.pendingHint.roundKey === expectedRound ? card.pendingHint : undefined
   return {
     read,
     form: restoreReviewForm(round?.answer),
-    hintLevel: round?.hintLevel ?? 0,
+    hintLevel: round?.hintLevel ?? pendingHint?.hintLevel ?? 0,
     saved: Boolean(round),
+    revision: read.status === 'ready' ? read.record.revision : 0,
+    expectedRound,
+  }
+}
+
+function reviewFailureText(reason: TeachingReviewFailureReason): string {
+  switch (reason) {
+    case 'workspace_changed':
+      return '当前学习空间已切换，本次不会写入；请返回首页后重新打开。'
+    case 'conflict':
+      return '另一个标签页已更新本机进度。请重新载入后再操作。'
+    case 'round_changed':
+      return '这一轮已经变化（可能已在另一页评分）。本次不会写入新的一轮。'
+    case 'already_saved':
+      return '这一轮已有保存的答案，本次不会覆盖。'
+    case 'already_rated':
+      return '这一轮已经评分，不会重复推进。'
+    case 'no_answer':
+      return '还没有保存的答案，不能评分。'
+    case 'not_due':
+      return '这张卡已经不在到期队列里。'
+    case 'unreadable':
+      return '本机进度现在无法读取，本次不会覆盖原值。'
+    case 'storage':
+      return '未保存，请重试。'
+    case 'not_found':
+      return '找不到这张复习卡。'
   }
 }
 

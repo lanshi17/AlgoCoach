@@ -1,5 +1,6 @@
 import type { TeachingAttempt, TeachingRecord } from '@/services/teachingSession'
-import { findTeachingLesson } from './courses'
+import { weightedFacts } from './bfsLesson'
+import { findTeachingLesson, normalizeLessonProgress } from './courses'
 
 export type TeachingRelationType = 'implementation' | 'condition' | 'transfer'
 
@@ -81,6 +82,7 @@ export interface RelationEvidence {
 export function deriveRelationEvidence(record: TeachingRecord | null, now: Date): RelationEvidence[] {
   return TEACHING_RELATIONS.map(relation => {
     const progress = record?.lessons[relation.lessonId]
+    const normalized = progress ? normalizeLessonProgress(relation.lessonId, progress) : null
     const currentVersion = findTeachingLesson(relation.lessonId)?.contentVersion
     const attempts: TeachingAttempt[] = []
     for (const stepId of relation.stepIds) {
@@ -121,26 +123,47 @@ export function deriveRelationEvidence(record: TeachingRecord | null, now: Date)
       }
     }
     if (attempts.some(attempt => attempt.assistance !== 'none')) {
-      return { ...base, state: 'assisted', label: '有提示地完成', reason: '先用过提示或看过解析，这一轮不算无提示证据。' }
+      return { ...base, state: 'assisted', label: '有提示', reason: '先用过提示或看过解析，这一轮不算无提示证据。' }
     }
-    if (progress?.status === 'completed') {
+    if (normalized?.completed) {
       return { ...base, state: 'touched', label: '已接触', reason: '课程已完成，但还没有独立正确的迁移或边界首答。' }
     }
-    if (attempts.length) {
-      return { ...base, state: 'touched', label: '已接触', reason: '已经作答，但还没有形成独立正确的证据。' }
+    if (attempts.length || (normalized?.migrated && progress?.status === 'completed')) {
+      return {
+        ...base,
+        state: 'touched',
+        label: '已接触',
+        reason: normalized?.migrated
+          ? '旧版进度已保留；当前版本还没有独立正确的迁移或边界首答。'
+          : '已有课程记录，但还没有独立正确的迁移或边界首答。',
+      }
     }
-    return { ...base, state: 'none', label: '暂无可用记录', reason: '还没有这门课的作答记录，不能据此宣称已掌握。' }
+    return { ...base, state: 'none', label: '暂无可用记录', reason: '还没有支持这条关系的作答记录，不能据此宣称已掌握。' }
   })
 }
 
 /** Real evidence for a recommendation; falls back to the true reason rather than guessing a weakness. */
 export function teachingReviewReason(record: TeachingRecord | null, lessonId: string): string {
-  const progress = record?.lessons[lessonId]
-  const boundary = progress?.attemptsByStep['weighted-boundary']?.first
+  const attempts = record?.lessons[lessonId]?.attemptsByStep['weighted-boundary']
+  const boundary = attempts?.latest ?? attempts?.first
   const current = findTeachingLesson(lessonId)?.contentVersion
   if (boundary && boundary.contentVersion === current
-    && boundary.outcome === 'not_matched' && boundary.assistance === 'none') {
-    return '上次把最少步数当成了最低代价'
+    && boundary.outcome === 'not_matched' && boundary.assistance === 'none'
+    && confusedMinimumEdgesWithCost(boundary.answer)) {
+    return '上次作答把最低代价和最少步数填成了同一个数'
   }
   return '已到期'
+}
+
+/** Only a structured answer that reuses the edge count as the cost supports this weakness. */
+function confusedMinimumEdgesWithCost(answer: TeachingAttempt['answer']): boolean {
+  if (!answer || typeof answer !== 'object' || Array.isArray(answer)) return false
+  const facts = weightedFacts()
+  const structured = answer as Record<string, unknown>
+  const minEdges = structured.minEdges
+  const minCost = structured.minCost
+  return typeof minEdges === 'number' && typeof minCost === 'number'
+    && minEdges === facts.minEdges
+    && minCost === facts.minEdges
+    && facts.minEdges !== facts.minCost
 }

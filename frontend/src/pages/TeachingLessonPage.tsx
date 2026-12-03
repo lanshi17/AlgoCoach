@@ -12,7 +12,8 @@ import {
   defaultProcesses, parseProcessLines, runRoundRobin, validateProcesses,
   type RoundRobinRun,
 } from '@/features/teaching/roundRobin'
-import { findTeachingLesson, resumeStepFor, stepIndex, type TeachingLessonDefinition, type TeachingStepDefinition } from '@/features/teaching/courses'
+import { findTeachingLesson, normalizeLessonProgress, stepIndex, type TeachingLessonDefinition, type TeachingStepDefinition } from '@/features/teaching/courses'
+import { getWorkspaceId } from '@/services/deepTutorCapabilities'
 import { LayerDiagram, MazeFigure, RoundRobinTimeline, WeightedDiagram } from '@/features/teaching/Figures'
 import StepControls from '@/features/teaching/StepControls'
 import {
@@ -42,8 +43,8 @@ export default function TeachingLessonPage() {
     )
   }
   const reviewCardId = searchParams.get('review')
-  if (reviewCardId) return <TeachingReviewView lesson={lesson} cardId={reviewCardId} />
-  return <LessonRunner lesson={lesson} />
+  if (reviewCardId) return <TeachingReviewView key={`${lesson.id}:${reviewCardId}`} lesson={lesson} cardId={reviewCardId} />
+  return <LessonRunner key={lesson.id} lesson={lesson} />
 }
 
 interface RunnerState {
@@ -69,13 +70,10 @@ interface LessonForm {
 
 function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
   const navigate = useNavigate()
-  const [state, setState] = useState<RunnerState>(() => {
-    const read = readTeachingRecord()
-    return { read, progress: restoreProgress(read, lesson), revision: read.status === 'ready' ? read.record.revision : 0 }
-  })
+  const [workspaceId] = useState(getWorkspaceId)
+  const [state, setState] = useState<RunnerState>(() => loadRunner(lesson, workspaceId))
   const [saveError, setSaveError] = useState('')
   const [feedback, setFeedback] = useState<Record<string, { ok: boolean; text: string }>>({})
-  const [hintLevels, setHintLevels] = useState<Record<string, 0 | 1 | 2>>({})
   const [form, setForm] = useState<LessonForm>(() => restoreForm(state.progress))
   const [maze, setMaze] = useState(() => restoreMaze(state.progress))
   const [traceIndex, setTraceIndex] = useState(() => restoreTraceIndex(state.progress))
@@ -98,13 +96,15 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
     const result = commitTeachingRecord(record => {
       const withLesson = { ...record, lessons: { ...record.lessons, [lesson.id]: next } }
       return extra ? extra(withLesson) : withLesson
-    }, { expectedRevision: state.revision })
+    }, { workspaceId, expectedRevision: state.revision })
     if (!result.ok) {
-      setSaveError(result.reason === 'conflict'
-        ? '另一个标签页已更新本机进度。请重新载入后再保存。'
-        : result.reason === 'unreadable'
-          ? '本机进度现在无法读取，本次不会覆盖原值。'
-          : '未保存，请重试。')
+      setSaveError(result.reason === 'workspace_changed'
+        ? '另一个标签页已切换工作区。本页尚未保存，请重新载入。'
+        : result.reason === 'conflict'
+          ? '另一个标签页已更新本机进度。请重新载入后再保存。'
+          : result.reason === 'unreadable'
+            ? '本机进度现在无法读取，本次不会覆盖原值。'
+            : '未保存，请重试。')
       return false
     }
     setState({ read: { status: 'ready', record: result.record }, progress: result.record.lessons[lesson.id], revision: result.record.revision })
@@ -113,10 +113,43 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
   }
 
   const reload = () => {
-    const read = readTeachingRecord()
-    setState({ read, progress: restoreProgress(read, lesson), revision: read.status === 'ready' ? read.record.revision : 0 })
+    if (getWorkspaceId() !== workspaceId) {
+      window.location.reload()
+      return
+    }
+    const next = loadRunner(lesson, workspaceId)
+    setState(next)
+    setForm(restoreForm(next.progress))
+    setMaze(restoreMaze(next.progress))
+    setTraceIndex(restoreTraceIndex(next.progress))
+    setTracePlaying(false)
+    setRrRuns(null)
+    setRrErrors([])
     setSaveError('')
     setFeedback({})
+  }
+
+  const clearFeedback = (stepId: string) => {
+    setFeedback(current => {
+      if (!current[stepId]) return current
+      const next = { ...current }
+      delete next[stepId]
+      return next
+    })
+  }
+
+  const updateForm = (patch: Partial<LessonForm>) => {
+    setForm(current => ({ ...current, ...patch }))
+    clearFeedback(currentStep.id)
+  }
+
+  const openHint = (level: 1 | 2) => {
+    if (level <= (state.progress.hintsByStep?.[currentStep.id] ?? 0)) return
+    applyLesson({
+      ...state.progress,
+      hintsByStep: { ...state.progress.hintsByStep, [currentStep.id]: level },
+      updatedAt: new Date().toISOString(),
+    })
   }
 
   const recordAttempt = (
@@ -125,7 +158,9 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
     answer: TeachingAnswerValue,
     extraLesson?: Partial<TeachingLessonProgress>,
   ): boolean => {
-    const assistance: TeachingAssistance = hintLevels[step.id] ? 'hint' : 'none'
+    const level = state.progress.hintsByStep?.[step.id] ?? 0
+    const assistance: TeachingAssistance = level === 2 && step.id === 'weighted-boundary'
+      ? 'revealed' : level > 0 ? 'hint' : 'none'
     const { lesson: recorded } = recordStepAttempt(state.progress, {
       lessonId: lesson.id,
       stepId: step.id,
@@ -154,7 +189,7 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
     const next: TeachingLessonProgress = {
       ...state.progress,
       status: 'completed',
-      stepId: 'recap',
+      stepId: currentStep.id,
       updatedAt: now.toISOString(),
     }
     const ok = applyLesson(next, record => lesson.review
@@ -165,7 +200,10 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
         now,
       })
       : record)
-    if (ok) setFeedback(current => ({ ...current, recap: { ok: true, text: '已学完此课。复习卡会在到期后出现在首页。' } }))
+    if (ok) setFeedback(current => ({ ...current, [currentStep.id]: {
+      ok: true,
+      text: ephemeral ? '本次试用已结束；进度和复习卡都不会保存。' : '复习卡会在到期后出现在首页。',
+    } }))
   }
 
   return (
@@ -194,15 +232,14 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
       <section className="rounded-panel border border-border bg-surface p-5 sm:p-6">
         <h2 className="text-[18px] font-semibold tracking-title text-text-primary">{currentStep.title}</h2>
         <p className="mt-2 max-w-3xl text-body leading-6 text-text-secondary">{currentStep.prompt}</p>
-        <HintBlock step={currentStep} level={hintLevels[currentStep.id] ?? 0}
-          onLevel={level => setHintLevels(current => ({ ...current, [currentStep.id]: level }))} />
+        {!completed && <HintBlock step={currentStep} level={state.progress.hintsByStep?.[currentStep.id] ?? 0} onLevel={openHint} />}
 
         <div className="mt-5">
           {currentStep.id === 'maze-predict' && (
             <PredictionStep
               selected={form.prediction}
               onSelect={next => {
-                setForm(current => ({ ...current, prediction: next }))
+                updateForm({ prediction: next })
                 if (!state.progress.attemptsByStep['maze-predict']) {
                   applyLesson({ ...state.progress, ...draftPatch('maze-predict', next) })
                 }
@@ -210,11 +247,7 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
               run={predictionRun}
               attempts={state.progress.attemptsByStep['maze-predict']}
               feedback={feedback['maze-predict']}
-              onRetry={() => setFeedback(current => {
-                const next = { ...current }
-                delete next['maze-predict']
-                return next
-              })}
+              onRetry={() => clearFeedback('maze-predict')}
               onSubmit={() => {
                 const correct = cellsAtDistance(predictionRun, 2)
                 const outcome = sameCellSet(form.prediction, correct) ? 'matched' : 'not_matched'
@@ -244,6 +277,7 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
                 setTracePlaying(false)
                 setTraceIndex(0)
                 setMaze(current => toggleWall(current, cell))
+                clearFeedback('maze-trace')
                 if (!state.progress.attemptsByStep['maze-predict']) {
                   setForm(current => ({ ...current, prediction: [] }))
                 }
@@ -252,6 +286,7 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
                 setTracePlaying(false)
                 setTraceIndex(0)
                 setMaze(defaultMaze())
+                clearFeedback('maze-trace')
                 if (!state.progress.attemptsByStep['maze-predict']) {
                   setForm(current => ({ ...current, prediction: [] }))
                 }
@@ -286,7 +321,7 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
           {currentStep.id === 'word-transfer' && (
             <WordStep
               form={form}
-              onForm={next => setForm(current => ({ ...current, ...next }))}
+              onForm={updateForm}
               attempts={state.progress.attemptsByStep['word-transfer']}
               feedback={feedback['word-transfer']}
               onSubmit={() => {
@@ -317,7 +352,7 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
           {currentStep.id === 'weighted-boundary' && (
             <WeightedStep
               form={form}
-              onForm={next => setForm(current => ({ ...current, ...next }))}
+              onForm={updateForm}
               attempts={state.progress.attemptsByStep['weighted-boundary']}
               feedback={feedback['weighted-boundary']}
               onSubmit={() => {
@@ -350,12 +385,12 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
             />
           )}
           {currentStep.id === 'recap' && (
-            <RecapStep form={form} onForm={next => setForm(current => ({ ...current, ...next }))} attempts={state.progress.attemptsByStep} feedback={feedback.recap} onComplete={completeLesson} />
+            <RecapStep form={form} onForm={updateForm} attempts={state.progress.attemptsByStep} completed={completed} feedback={feedback[currentStep.id]} onComplete={completeLesson} />
           )}
           {currentStep.id === 'rr-predict' && (
             <RoundRobinPredictStep
               form={form}
-              onForm={next => setForm(current => ({ ...current, ...next }))}
+              onForm={updateForm}
               attempts={state.progress.attemptsByStep['rr-predict']}
               feedback={feedback['rr-predict']}
               onSubmit={() => {
@@ -381,7 +416,7 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
             <RoundRobinExperimentStep
               form={form}
               onForm={next => {
-                setForm(current => ({ ...current, ...next }))
+                updateForm(next)
                 if ('rrProcesses' in next || 'rrQuantumA' in next || 'rrQuantumB' in next) {
                   setRrRuns(null)
                   setRrErrors([])
@@ -441,9 +476,10 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
             <RecapStep
               variant="round-robin"
               form={form}
-              onForm={next => setForm(current => ({ ...current, ...next }))}
+              onForm={updateForm}
               attempts={state.progress.attemptsByStep}
-              feedback={feedback.recap}
+              completed={completed}
+              feedback={feedback[currentStep.id]}
               onComplete={completeLesson}
             />
           )}
@@ -451,7 +487,7 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
 
         {completed ? (
           <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-4">
-            <p role="status" className="text-meta text-success">已学完此课。</p>
+            {!ephemeral && <p role="status" className="text-meta text-success">已学完此课。</p>}
             <Button variant="primary" size="sm" onClick={() => navigate('/home')}>返回首页</Button>
             <Link to="/workspace" state={{ openPanel: 'problem' }} className="text-meta font-medium text-accent hover:underline">去题库继续练习</Link>
           </div>
@@ -472,7 +508,7 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
   )
 }
 
-function HintBlock({ step, level, onLevel }: { step: TeachingStepDefinition; level: 0 | 1 | 2; onLevel: (level: 0 | 1 | 2) => void }) {
+function HintBlock({ step, level, onLevel }: { step: TeachingStepDefinition; level: 0 | 1 | 2; onLevel: (level: 1 | 2) => void }) {
   return (
     <div className="mt-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -483,7 +519,7 @@ function HintBlock({ step, level, onLevel }: { step: TeachingStepDefinition; lev
       </div>
       {level >= 1 && <p className="mt-2 text-meta leading-5 text-text-secondary">提示 1：{step.hints[0]}</p>}
       {level >= 2 && <p className="mt-1 text-meta leading-5 text-text-secondary">提示 2：{step.hints[1]}</p>}
-      {level > 0 && <p className="mt-1 text-[11px] text-text-muted">这一轮的证据会标记为「有提示」，不当作无提示迁移证据。</p>}
+      {level > 0 && <p className="mt-1 text-[11px] text-text-muted">{level === 2 && step.id === 'weighted-boundary' ? '已看过部分答案' : '已使用提示'}；不当作无提示证据。</p>}
     </div>
   )
 }
@@ -579,7 +615,7 @@ function WordStep({ form, onForm, attempts, feedback, onSubmit }: {
         </label>
       </div>
       <label className="block text-meta text-text-secondary">候选路线（用 → 或 &gt; 分隔）
-        <input value={form.wordRoute} onChange={event => onForm({ wordRoute: event.target.value })} placeholder="hit → hot → dot → dog → cog"
+        <input value={form.wordRoute} onChange={event => onForm({ wordRoute: event.target.value })} placeholder="起点 → 中间词 → 终点"
           className="mt-1 h-10 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-meta text-text-primary outline-none focus:border-accent" />
       </label>
       <div className="flex flex-wrap gap-2">
@@ -731,11 +767,12 @@ function RoundRobinExperimentStep({ form, onForm, runs, errors, attempts, feedba
   )
 }
 
-function RecapStep({ variant, form, onForm, attempts, feedback, onComplete }: {
+function RecapStep({ variant, form, onForm, attempts, completed, feedback, onComplete }: {
   variant?: 'round-robin'
   form: LessonForm
   onForm: (patch: Partial<LessonForm>) => void
   attempts: Record<string, TeachingStepAttempts>
+  completed: boolean
   feedback?: { ok: boolean; text: string }
   onComplete: () => void
 }) {
@@ -764,7 +801,7 @@ function RecapStep({ variant, form, onForm, attempts, feedback, onComplete }: {
           className="mt-1 w-full resize-y rounded-md border border-border bg-surface px-2.5 py-2 text-meta text-text-primary outline-none focus:border-accent" />
       </label>
       <p className="text-[11px] text-text-muted">已形成 {submitted} 步有效尝试。完成只表示「学完此课」，不是判题通过。</p>
-      <Button variant="primary" onClick={onComplete} disabled={feedback?.ok}>完成此课</Button>
+      {!completed && <Button variant="primary" onClick={onComplete}>完成此课</Button>}
       {feedback && <Feedback text={feedback.text} ok={feedback.ok} />}
     </div>
   )
@@ -821,18 +858,24 @@ function assistanceText(assistance: TeachingAssistance): string {
   return assistance === 'none' ? '无提示' : assistance === 'hint' ? '有提示' : '看过解析'
 }
 
+function loadRunner(lesson: TeachingLessonDefinition, workspaceId: string): RunnerState {
+  const read = readTeachingRecord(workspaceId)
+  return { read, progress: restoreProgress(read, lesson), revision: read.status === 'ready' ? read.record.revision : 0 }
+}
+
 function restoreProgress(read: TeachingReadResult, lesson: TeachingLessonDefinition): TeachingLessonProgress {
   const stored = read.status === 'ready' ? read.record.lessons[lesson.id] : undefined
   const now = new Date().toISOString()
   if (!stored) {
     return { contentVersion: lesson.contentVersion, stepId: lesson.steps[0].id, status: 'in_progress', updatedAt: now, draft: {}, attemptsByStep: {} }
   }
-  const migrated = stored.contentVersion !== lesson.contentVersion
+  const { completed, migrated, stepId } = normalizeLessonProgress(lesson.id, stored)!
   return {
     ...stored,
     contentVersion: lesson.contentVersion,
-    stepId: resumeStepFor(lesson.id, stored.contentVersion, stored.stepId, stored.status),
-    status: migrated ? 'in_progress' : stored.status,
+    stepId,
+    status: completed ? 'completed' : 'in_progress',
+    hintsByStep: migrated ? undefined : stored.hintsByStep,
     updatedAt: migrated ? now : stored.updatedAt,
   }
 }

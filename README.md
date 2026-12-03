@@ -27,7 +27,7 @@ AlgoCoach 是一个本地优先的算法训练工作台。它把题目、编辑�
 
 ## 五分钟了解项目
 
-1. 打开前端后默认进入侧栏的“学习空间”（`/home`，分阶段引导式学习页）；要从“本地练习本”开始写代码，进入“编码练习”（`/workspace`）。网关未启动时仍可保存草稿、专注时间和本地进度。
+1. 默认进入「学习」首页（`/home`），可以开始内置离线课程、继续学习或直接选题。旧的分阶段引导式学习仍可从首页进入（`/learning/guided`）；「编码练习」（`/workspace`）可直接打开本地练习本。网关未启动时仍可保存草稿、专注时间和本地进度。
 2. 在设置页配置模型 Provider；需要使用 LeetCode、AcWing 时再粘贴对应 Cookie。
 3. 在题目选择器中按平台、专项、难度或关键词选题。已 AC 的 LeetCode 题默认隐藏，可随时打开显示。
 4. PREP 阶段让教练解释概念、约束和建模方向。
@@ -42,7 +42,7 @@ AlgoCoach 是一个本地优先的算法训练工作台。它把题目、编辑�
 选择学习模式 → 今日摘要 → Agent 推荐练习 → 写代码 → 判题 / 自测 → 复盘 → 知识图谱与下一轮计划
 ```
 
-`/learning/dashboard`（从学习页的“学习记录”进入）是 Workspace 的当前 UI 表现层，目前包含今日摘要、继续练习、复盘队列、知识地图、本周计划/任务板和 Agent 洞察；`/home` 是分阶段引导式学习页，`/notebook` 提供独立的本地学习笔记。计划可以安排下一页练习或到期复盘，在本机调整任务顺序、添加备注并标记完成。算法 Agent 继续复用现有题库、Monaco 编辑器、判题、REVIEW 和知识图谱；这些 Block 是可替换的视图组件，业务边界由 Workspace、Capability、Tool、练习记录和对话 turn 定义。
+`/learning/dashboard`（从学习首页的「查看记录」进入）是 Workspace 的学习记录页，包含今日摘要、继续练习、复盘队列、知识地图、本周计划/任务板和 Agent 洞察；`/notebook` 提供独立的本地学习笔记。计划可以安排下一页练习或到期复盘，在本机调整任务顺序、添加备注并标记完成。算法 Agent 继续复用现有题库、Monaco 编辑器、判题、REVIEW 和知识图谱；这些 Block 是可替换的视图组件，业务边界由 Workspace、Capability、Tool、练习记录和对话 turn 定义。
 
 `desktop/` 提供 macOS / Linux Electron 壳，发布顺序为 macOS Apple Silicon arm64、macOS Intel x64、Linux x86_64。开发时它启动 Vite 并把 `/api`、`/animations` 转发到本地 Gateway；设置 `ALGOCOACH_AUTOSTART_SERVICES=1` 后会尝试管理本地 Gateway / Agent 子进程，生产打包入口已经准备好。
 

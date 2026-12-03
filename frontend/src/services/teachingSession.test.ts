@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   commitTeachingRecord, dueTeachingReviews, ensureTeachingReviewCard, rateTeachingReview,
-  readTeachingRecord, recordStepAttempt, saveTeachingReviewAnswer, teachingReviewCardId,
-  teachingRoundKey, type TeachingAttempt, type TeachingLessonProgress, type TeachingRecord,
+  readTeachingRecord, recordStepAttempt, saveTeachingReviewAnswer, saveTeachingReviewHint,
+  teachingReviewCardId, teachingRoundKey, teachingStorageKey,
+  type TeachingAttempt, type TeachingLessonProgress, type TeachingRecord,
 } from './teachingSession'
 
 const KEY = 'algocoach.teaching'
@@ -35,6 +36,21 @@ function seedLesson(): TeachingLessonProgress {
     draft: {},
     attemptsByStep: {},
   }
+}
+
+interface RawNested { [key: string]: unknown }
+interface RawRecord {
+  lessons: Record<string, RawNested>
+  reviewCards: Record<string, RawNested>
+  [key: string]: unknown
+}
+
+function mutateRawRecord(mutate: (raw: RawRecord) => void): string {
+  const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as RawRecord
+  mutate(raw)
+  const text = JSON.stringify(raw)
+  localStorage.setItem(KEY, text)
+  return text
 }
 
 describe('teaching record contract', () => {
@@ -147,6 +163,104 @@ describe('teaching record contract', () => {
     localStorage.setItem('algocoach.workspaceId', 'contest')
     expect(readTeachingRecord().status).toBe('ready')
   })
+
+  it('rejects a pinned write after switching workspaces even at the same revision', () => {
+    localStorage.setItem('algocoach.workspaceId', 'contest')
+    const contest = commitTeachingRecord(record => ({
+      ...record,
+      lessons: { ...record.lessons, 'bfs-foundations': seedLesson() },
+    }), { workspaceId: 'contest' })
+    expect(contest.ok && contest.record.revision).toBe(1)
+
+    localStorage.setItem('algocoach.workspaceId', 'local-default')
+    const local = commitTeachingRecord(record => ({
+      ...record,
+      lessons: { ...record.lessons, 'bfs-foundations': seedLesson() },
+    }), { workspaceId: 'local-default' })
+    expect(local.ok && local.record.revision).toBe(1)
+
+    const contestKey = teachingStorageKey('contest')
+    const beforeContest = localStorage.getItem(contestKey)
+    const beforeLocal = localStorage.getItem(KEY)
+    const stale = commitTeachingRecord(record => ({
+      ...record,
+      lessons: { ...record.lessons, 'bfs-foundations': { ...seedLesson(), stepId: 'recap' } },
+    }), { workspaceId: 'contest', expectedRevision: 1 })
+    expect(stale).toEqual({ ok: false, reason: 'workspace_changed' })
+    expect(localStorage.getItem(contestKey)).toBe(beforeContest)
+    expect(localStorage.getItem(KEY)).toBe(beforeLocal)
+
+    localStorage.setItem('algocoach.workspaceId', 'contest')
+    expect(readTeachingRecord('contest').status).toBe('ready')
+    expect(readTeachingRecord('local-default').status).toBe('ready')
+  })
+
+  it('degrades a null review round and null rating while preserving the rest', () => {
+    commitTeachingRecord(record => ensureTeachingReviewCard(record, {
+      lessonId: 'bfs-foundations',
+      relationId: 'bfs-equal-cost-shortest-path',
+      variantId: 'weighted-sxt',
+      now: NOW,
+    }))
+    const cardId = teachingReviewCardId('bfs-foundations', 'bfs-equal-cost-shortest-path', 'weighted-sxt')
+    mutateRawRecord(raw => {
+      raw.reviewCards[cardId].round = null
+      raw.reviewCards[cardId].lastRating = null
+    })
+    const read = readTeachingRecord()
+    expect(read.status).toBe('ready')
+    if (read.status !== 'ready') return
+    const state = read.record.reviewCards[cardId]
+    expect(state.round).toBeUndefined()
+    expect(state.lastRating).toBeUndefined()
+    expect(state.card.reviewCount).toBe(0)
+    expect(state.relationId).toBe('bfs-equal-cost-shortest-path')
+  })
+
+  it('reports nested null and wrong shapes as unreadable without rewriting the raw value', () => {
+    commitTeachingRecord(record => ({
+      ...record,
+      lessons: { ...record.lessons, 'bfs-foundations': seedLesson() },
+    }))
+    const cardId = teachingReviewCardId('bfs-foundations', 'bfs-equal-cost-shortest-path', 'weighted-sxt')
+    commitTeachingRecord(record => ensureTeachingReviewCard(record, {
+      lessonId: 'bfs-foundations',
+      relationId: 'bfs-equal-cost-shortest-path',
+      variantId: 'weighted-sxt',
+      now: NOW,
+    }))
+
+    const badLesson = mutateRawRecord(raw => {
+      raw.lessons['bfs-foundations'].draft = null
+    })
+    expect(readTeachingRecord()).toEqual({ status: 'unreadable', reason: 'invalid' })
+    expect(localStorage.getItem(KEY)).toBe(badLesson)
+
+    const badRound = mutateRawRecord(raw => {
+      raw.lessons['bfs-foundations'].draft = {}
+      raw.reviewCards[cardId].round = 'not-a-round'
+    })
+    expect(readTeachingRecord()).toEqual({ status: 'unreadable', reason: 'invalid' })
+    expect(localStorage.getItem(KEY)).toBe(badRound)
+  })
+
+  it('parses and validates hintsByStep while treating it as optional', () => {
+    const withHints: TeachingLessonProgress = { ...seedLesson(), hintsByStep: { 'maze-predict': 1, 'maze-trace': 2 } }
+    commitTeachingRecord(record => ({
+      ...record,
+      lessons: { ...record.lessons, 'bfs-foundations': withHints },
+    }))
+    const read = readTeachingRecord()
+    expect(read.status).toBe('ready')
+    if (read.status !== 'ready') return
+    expect(read.record.lessons['bfs-foundations'].hintsByStep).toEqual({ 'maze-predict': 1, 'maze-trace': 2 })
+
+    const bad = mutateRawRecord(raw => {
+      raw.lessons['bfs-foundations'].hintsByStep = { 'maze-predict': 3 }
+    })
+    expect(readTeachingRecord()).toEqual({ status: 'unreadable', reason: 'invalid' })
+    expect(localStorage.getItem(KEY)).toBe(bad)
+  })
 })
 
 describe('teaching review cards', () => {
@@ -177,25 +291,37 @@ describe('teaching review cards', () => {
     expect(second.record.reviewCards[cardId].card.due).toBe(originalDue)
   })
 
-  it('does not rate before due and rates once per round after due', () => {
-    seedRecord()
-    const roundKey = teachingRoundKey(cardId, new Date(NOW.getTime() + 86400000).toISOString())
-    expect(rateTeachingReview(cardId, 3, NOW)).toEqual({ ok: false, reason: 'not_due' })
+  it('does not rate before due, requires a saved answer, and rates once per round', () => {
+    const seeded = seedRecord()
+    const due = new Date(seeded.reviewCards[cardId].card.due)
+    const roundKey = teachingRoundKey(cardId, seeded.reviewCards[cardId].card.due)
+    expect(rateTeachingReview(cardId, 3, NOW, { expectedRound: roundKey })).toEqual({ ok: false, reason: 'not_due' })
+    expect(rateTeachingReview(cardId, 3, due, { expectedRound: roundKey })).toEqual({ ok: false, reason: 'no_answer' })
     expect(roundKey).toContain(cardId)
 
-    const due = new Date(NOW.getTime() + 86400000)
-    const rated = rateTeachingReview(cardId, 3, due)
+    const saved = saveTeachingReviewAnswer(cardId, { minEdges: 1, minCost: 2, equivalence: 'positive' }, 0, due, {
+      expectedRound: roundKey,
+    })
+    expect(saved.ok).toBe(true)
+    if (!saved.ok) return
+    const rated = rateTeachingReview(cardId, 3, due, {
+      expectedRound: roundKey,
+      expectedRevision: saved.record.revision,
+    })
     expect(rated.ok).toBe(true)
     if (!rated.ok) return
     expect(rated.state.card.reviewCount).toBe(1)
-    expect(rated.state.lastRating?.roundKey).toBe(teachingRoundKey(cardId, new Date(NOW.getTime() + 86400000).toISOString()))
-    expect(rateTeachingReview(cardId, 4, due)).toEqual({ ok: false, reason: 'already_rated' })
+    expect(rated.state.lastRating?.roundKey).toBe(roundKey)
+    expect(rateTeachingReview(cardId, 4, due, { expectedRound: roundKey })).toEqual({ ok: false, reason: 'already_rated' })
   })
 
   it('saves an unanswered round answer and restores it after a reload', () => {
-    seedRecord()
-    const due = new Date(NOW.getTime() + 86400000)
-    const saved = saveTeachingReviewAnswer(cardId, { minEdges: 1, minCost: 2, equivalence: 'positive' }, 1, due)
+    const seeded = seedRecord()
+    const due = new Date(seeded.reviewCards[cardId].card.due)
+    const roundKey = teachingRoundKey(cardId, seeded.reviewCards[cardId].card.due)
+    const saved = saveTeachingReviewAnswer(cardId, { minEdges: 1, minCost: 2, equivalence: 'positive' }, 1, due, {
+      expectedRound: roundKey,
+    })
     expect(saved.ok).toBe(true)
     const read = readTeachingRecord()
     expect(read.status).toBe('ready')
@@ -204,6 +330,94 @@ describe('teaching review cards', () => {
     expect(round?.answer).toEqual({ minEdges: 1, minCost: 2, equivalence: 'positive' })
     expect(round?.hintLevel).toBe(1)
     expect(dueTeachingReviews(read.record, due).map(card => card.cardId)).toEqual([cardId])
+  })
+
+  it('keeps a pre-submit hint across reload and clears it when the answer is saved', () => {
+    const seeded = seedRecord()
+    const due = new Date(seeded.reviewCards[cardId].card.due)
+    const roundKey = teachingRoundKey(cardId, seeded.reviewCards[cardId].card.due)
+    const hinted = saveTeachingReviewHint(cardId, 2, due, { expectedRound: roundKey })
+    expect(hinted.ok).toBe(true)
+    const read = readTeachingRecord()
+    expect(read.status).toBe('ready')
+    if (read.status !== 'ready') return
+    expect(read.record.reviewCards[cardId].round).toBeUndefined()
+    expect(read.record.reviewCards[cardId].pendingHint).toMatchObject({ roundKey, hintLevel: 2 })
+
+    const saved = saveTeachingReviewAnswer(cardId, { minEdges: 1, minCost: 2, equivalence: 'positive' }, 0, due, {
+      expectedRound: roundKey,
+      expectedRevision: read.record.revision,
+    })
+    expect(saved.ok).toBe(true)
+    const after = readTeachingRecord()
+    if (after.status !== 'ready') throw new Error('missing record')
+    expect(after.record.reviewCards[cardId].pendingHint).toBeUndefined()
+    expect(after.record.reviewCards[cardId].round?.hintLevel).toBe(2)
+    expect(after.record.reviewCards[cardId].round?.answer).toEqual({ minEdges: 1, minCost: 2, equivalence: 'positive' })
+  })
+
+  it('never lets another page replace the saved answer for the same round', () => {
+    const seeded = seedRecord()
+    const due = new Date(seeded.reviewCards[cardId].card.due)
+    const roundKey = teachingRoundKey(cardId, seeded.reviewCards[cardId].card.due)
+    const first = saveTeachingReviewAnswer(cardId, { minEdges: 9, minCost: 9, equivalence: 'any' }, 0, due, {
+      expectedRound: roundKey,
+    })
+    expect(first.ok).toBe(true)
+    const before = localStorage.getItem(KEY)
+    const second = saveTeachingReviewAnswer(cardId, { minEdges: 1, minCost: 2, equivalence: 'positive' }, 1, due, {
+      expectedRound: roundKey,
+      expectedRevision: seeded.revision,
+    })
+    expect(second).toEqual({ ok: false, reason: 'already_saved' })
+    expect(saveTeachingReviewHint(cardId, 2, due, { expectedRound: roundKey })).toEqual({ ok: false, reason: 'already_saved' })
+    expect(localStorage.getItem(KEY)).toBe(before)
+    const read = readTeachingRecord()
+    if (read.status !== 'ready') throw new Error('missing record')
+    expect(read.record.reviewCards[cardId].round?.answer).toEqual({ minEdges: 9, minCost: 9, equivalence: 'any' })
+  })
+
+  it('keeps a stale page from touching the round that follows its rating', () => {
+    const seeded = seedRecord()
+    const due = new Date(seeded.reviewCards[cardId].card.due)
+    const roundKey = teachingRoundKey(cardId, seeded.reviewCards[cardId].card.due)
+    const saved = saveTeachingReviewAnswer(cardId, { minEdges: 1, minCost: 2, equivalence: 'positive' }, 0, due, {
+      expectedRound: roundKey,
+    })
+    if (!saved.ok) throw new Error('save failed')
+    const rated = rateTeachingReview(cardId, 3, due, {
+      expectedRound: roundKey,
+      expectedRevision: saved.record.revision,
+    })
+    if (!rated.ok) throw new Error('rate failed')
+    const before = localStorage.getItem(KEY)
+
+    const nextDue = new Date(rated.state.card.due)
+    expect(saveTeachingReviewAnswer(cardId, { minEdges: 1, minCost: 2, equivalence: 'any' }, 0, nextDue, {
+      expectedRound: roundKey,
+    })).toEqual({ ok: false, reason: 'already_rated' })
+    expect(rateTeachingReview(cardId, 4, nextDue, { expectedRound: roundKey })).toEqual({ ok: false, reason: 'already_rated' })
+    expect(localStorage.getItem(KEY)).toBe(before)
+  })
+
+  it('rejects review writes pinned to a workspace that is no longer active', () => {
+    localStorage.setItem('algocoach.workspaceId', 'contest')
+    const seeded = seedRecord()
+    const due = new Date(seeded.reviewCards[cardId].card.due)
+    const roundKey = teachingRoundKey(cardId, seeded.reviewCards[cardId].card.due)
+    const hinted = saveTeachingReviewHint(cardId, 1, due, { workspaceId: 'contest', expectedRound: roundKey })
+    expect(hinted.ok).toBe(true)
+    const contestKey = teachingStorageKey('contest')
+    const before = localStorage.getItem(contestKey)
+
+    localStorage.setItem('algocoach.workspaceId', 'local-default')
+    const stale = saveTeachingReviewAnswer(cardId, { minEdges: 1, minCost: 2, equivalence: 'positive' }, 1, due, {
+      workspaceId: 'contest',
+      expectedRound: roundKey,
+    })
+    expect(stale).toEqual({ ok: false, reason: 'workspace_changed' })
+    expect(localStorage.getItem(contestKey)).toBe(before)
+    expect(localStorage.getItem(KEY)).toBeNull()
   })
 
   it('uses a fixed clock across the due boundary', () => {

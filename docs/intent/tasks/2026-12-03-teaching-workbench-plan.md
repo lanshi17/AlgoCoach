@@ -5,9 +5,9 @@ Tier: T2（P1–P4 基准方案均为浏览器端多模块；公共契约、跨�
 Tooling: repo-native (omp, 2026-12-03)  
 Risk: medium（入口回归、旧数据丢失、教学证据误分级）  
 Design status: draft（未经人审，不写成 approved）  
-Implementation: implemented（P0–P4 本地实现，写范围与状态见 §7）  
-Verification: passed locally（frontend tsc / lint / vitest、docs links、离线浏览器走查；非 CI 门禁）  
-Evidence: unknown（本地运行记录见 §7，未标记 valid）
+Implementation: implemented（P0–P4 历史实现见 §7；质量审查修复见 §8）  
+Verification: passed locally（§8.1；未运行 GitHub Actions）  
+Evidence: unknown（§7 的变更前证据为 stale；§8.1 为本轮原始结果，未标记 valid）
 
 ## 0. 给编码模型的执行说明
 
@@ -230,3 +230,50 @@ Evidence: unknown（本地运行记录见 §7，未标记 valid）
 | 教学复习 | 无 | `/learning/lesson/:lessonId?review=<cardId>` | `TeachingLessonPage.test.tsx` 的到期、评分与重复评分用例 |
 
 结构移动（旧引导路由、新首页/课程路由）与行为变更（网关非阻塞、首页选择器）分别由上述路由测试和 `AppShell.test.tsx` / `teachingHome.test.ts` 覆盖。没有删除 localStorage 键、重置数据或静默重定向历史入口；`.env*`、`data/**`、备份导入导出、Agent 记忆和 CI 配置未改。
+
+## 8. 质量审查修复
+
+Type: bugfix · Tier: T3（浏览器本地持久化隔离和复习写契约） · Design: draft。基线为 `cc863bd` 和 §7 的历史结果；下列触发条件来自源码审查。保留 v1 信封和现有记录，不扩展 Agent、备份或同步，不改 CI 配置；无新依赖，不提交。写范围：教学服务、课程目录与图表、教学页及其调用者/测试、两条 desktop UI 检查和用户入口文档。
+
+| 优先级 / 验收 | 触发与预期 |
+|---|---|
+| P1 / AC-01、02 | 打包脚本从新首页进入学习记录、编码；独立 UI 检查分别识别 `/home`、`/learning/guided`。 |
+| P1 / AC-03 | 甲、乙同 revision；乙切换后甲的旧页写不得落到乙，也不得绕过冲突恢复。 |
+| P1 / AC-07 | 未提交答案不得评分；同轮两个页面不能互相覆盖作答；保留旧页直至下一轮到期，仍不得提交或评分到下一轮。已评分仍幂等，不清空备份和历史数据。 |
+| P1 / AC-08 | `A(0,4), B(0,1), C(1,1), q=2` 首三段 A、B、C；原 q=2/q=4 夹具不变。已有等待者 → 新到达者 → 未完的当前进程。 |
+| P2 / AC-03、05 | `round: null` 或 `lastRating: null` 降级、保留原值；v1 已完成入门从首页/学习记录续到 `maze-trace`；提示使用跨刷新保留，明示答案的提示记 `revealed`；迁移题不预显最短路线。 |
+| P2 / AC-04、08 | 迷宫及答案/实验输入改变后移除旧反馈，保留历史作答；轮转用共用控件从同一快照呈现时间线与就绪队列，减少动态效果仍可步进；完成后重开停在 `rr-recap`。 |
+| P2 / AC-07 | 正确边数/代价但误选等价条件，推荐理由为「已到期」；未完成但使用提示不标为完成。 |
+| P3 / AC-03 | 试用走完整课不创建卡、不承诺日后到期。 |
+
+验证：覆盖教学与调用方的回归、前端静态检查、文档链接、真实浏览器双标签和步进、桌面检查；分别记录当前源码和打包产物验证，区分 CI 未执行。风险边界：localStorage 不提供跨进程原子 CAS；旧记录在首次成功写入前不改写；无独立设计审批。
+
+### 8.1 最终本地验收
+
+环境：Darwin arm64，Node 26.13.1、npm 11.20.0、Vitest 1.6.1、Vite 5、Electron 39.8.10、electron-builder 26.18.0。基线 `cc863bd` 加本轮未提交更改。`QA` 为本机临时目录 `$TMPDIR/algocoach-teaching-qa.kthhMbkq`；33 个输入的 `input-manifest.sha256` 聚合 SHA-256 为 `e89c5134a778e3290df58bdf35b1a3c6f81da5804d74a9ba7f543ca3dc0c7d3f`。清单含修改源码、测试及构建配置，不含本证据文档。
+
+EVIDENCE-230 前端回归与静态门禁（AC-01–08）
+
+| CWD | 执行命令 | UTC 起止 | 退出 / 结果 |
+|---|---|---|---|
+| `frontend/` | `npx vitest run src/features/teaching src/services/teachingSession.test.ts src/services/teachingHome.test.ts src/services/guidedSession.test.ts src/services/reviewQueue.test.ts src/pages/TeachingLessonPage.test.tsx src/pages/LearningHomePage.test.tsx src/pages/LearningSpacePage src/pages/KnowledgeGraphPage src/components/Layout/AppShell.test.tsx src/components/Layout/AppShellFocusCheckpoint.test.tsx src/components/Layout/Sidebar.test.tsx` | 2026-12-03 08:13:50–08:13:52 | 0；18 文件、135 测试通过。覆盖等 revision 切空间、旧轮次提交/评分、无答案拒绝评分、原值保留、v1 续学、提示恢复、轮转 FIFO 和步进。 |
+| `frontend/` | `npx tsc --noEmit`；`npm run lint` | 08:13:50–08:13:53；08:13:53–08:13:54 | 0、0 |
+| `desktop/` | `node --check scripts/verify-packaged-python.mjs && node --check scripts/verify-ui.mjs` | 08:12:34–08:12:34 | 0；脚本从此检查后未变。 |
+| 仓库根 | `python3 scripts/check-docs-links.py README.md docs/frontend.md docs/intent/tasks/2026-12-03-teaching-workbench-plan.md` | 08:12:34–08:12:34 | 0；证据段落追加前的 30 链接、1 ID；追加后的复跑输出见 `QA/docs-links.log`。 |
+
+初次前端检查记录：08:12:34–08:12:38，两条新测试断言错误（不可达轨迹仍含初始与出队两帧；减少动态效果的说明含「播放」）及复习失败分支的 TS 类型收窄错误；修正后上述复跑通过。Vitest 仍有 Node 实验性 Storage / React Router future flag 提示。
+
+EVIDENCE-231 真实 Chromium（AC-01、03–05、08）
+
+- 从仓库根以 `startDesktopServer({port:5217, distRoot: QA + '/desktop/embedded-dist', gatewayBaseUrl:'http://127.0.0.1:1'})` 启动静态产物；omp browser 启动独立 Chrome，320 × 800，仅访问 loopback。08:14:53.760–08:15:00.197：从新首页进入 BFS；第二标签页通过设置创建并切换 Workspace；两个空间 `revision` 均为 1 时第一标签页提交得到冲突提示，两份原始记录不变。
+- 08:15:32.218–08:15:32.577：开启系统减少动态效果，时间片 2 播放器无自动播放；键盘步进显示 FIFO `A → B → C` 和对应就绪队列，`scrollWidth=320`。截图 `omp-sshots-15e60b99d406225b.webp`，SHA-256 `58aac0cbefe39500bdc1fa5ff1a1a69091779d2f588e5c4ef4e0d97546191a18`。
+- 08:16:05.583–08:16:06.376：迷宫输入变为不可达后移除旧反馈、保留历史观察；迁移题输入提示不露最短路线；打开边界题提示、刷新后正确作答，首答保留 `revealed`。浏览器断言无错误。
+
+EVIDENCE-232 新 macOS arm64 打包产物（AC-01、02、06）
+
+- `frontend/`：`./node_modules/.bin/vite build --emptyOutDir --outDir "$QA/desktop/embedded-dist"`，08:13:50–08:13:55，退出 0，Vite 报告大型 chunk 提示。`frontend-build.log` SHA-256 `cc68253295b7c0db3bd54a2c6be5d6dbb26ca6d3f51b77556783e268f108f230`。
+- `QA/desktop/`：`CSC_IDENTITY_AUTO_DISCOVERY=false "$repo/desktop/node_modules/.bin/electron-builder" --config sidecar-builder.cjs --mac --arm64 --dir --config.npmRebuild=false --publish never`，08:15:32–08:15:37，退出 0；复用本地 arm64 侧车输入，生成临时未签名 `.app`。`app.asar` SHA-256 `f38063eb83533b219726760fa55246907b3a53e3d75879abac3f1a239c6f6316`。首次尝试指定不存在的本地 Electron dist，退出 1；改用 builder 解析 Electron 后成功。
+- `desktop/`（`ALGOCOACH_DESKTOP_BINARY` 指向上述临时 `.app`）：`npm run verify:packaged-python`，08:16:29–08:16:45，退出 0；新首页 → 学习记录 → 编码，FOCUS、失败与通过的 Python 样例、侧车退出正常。`packaged-python.log` SHA-256 `9b73cb7762d84e1146472f3162e6c9bf8e2b49d74ed18e3bc21f9eed3248e0f2`。
+- 同目录、同产物：`npm run verify:ui`，08:16:45–08:17:12，退出 0；实际点击经过首页与原引导页、学习记录，8 路由和 390px 布局通过。`desktop-ui.log` SHA-256 `23534f48549b4cc4f05511125e11dca0a334405a51f5309b2f1599ebd02709a6`；截图目录 `$TMPDIR/algocoach-ui-screens-MT3oB7`。
+
+未执行：GitHub Actions、Linux AppImage、签名/公证、全仓测试与 mutation 测试。没有使用用户浏览器资料或真实平台账号；不宣称浏览器存储具有跨进程原子 CAS。

@@ -1,7 +1,13 @@
-import { describe, expect, it } from 'vitest'
-import { selectLearningAction, type LearningActionInput } from './teachingHome'
+import { afterEach, describe, expect, it } from 'vitest'
+import { buildLearningActionInput, selectLearningAction, type LearningActionInput } from './teachingHome'
+import { commitTeachingRecord } from './teachingSession'
 
 const NOW = new Date('2026-01-01T00:00:00.000Z')
+
+afterEach(() => {
+  localStorage.clear()
+  sessionStorage.clear()
+})
 
 function input(overrides: Partial<LearningActionInput> = {}): LearningActionInput {
   return {
@@ -119,5 +125,47 @@ describe('selectLearningAction priority', () => {
     const action = selectLearningAction(input({ now: new Date('2020-01-01T00:00:00.000Z') }))
     expect(action.kind).toBe('short-practice')
     expect(action.id).toBe('practice:bfs-foundations')
+  })
+})
+
+describe('buildLearningActionInput progress normalization', () => {
+  it('turns a completed P1 intro into a resumable trace step', () => {
+    const created = commitTeachingRecord(record => ({
+      ...record,
+      lessons: {
+        ...record.lessons,
+        'bfs-foundations': {
+          contentVersion: 1, stepId: 'intro', status: 'completed',
+          updatedAt: '2026-01-01T00:00:00.000Z', draft: {}, attemptsByStep: {},
+        },
+      },
+    }))
+    expect(created.ok).toBe(true)
+    const built = buildLearningActionInput(NOW)
+    expect(built.lessons).toEqual([{
+      lessonId: 'bfs-foundations',
+      title: '一层一层地找最近',
+      stepId: 'maze-trace',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }])
+    expect(built.introSeen).toBe(true)
+    expect(built.nextLesson?.lessonId).toBe('bfs-foundations')
+  })
+
+  it('ignores unknown course records when deciding whether the intro was seen', () => {
+    const created = commitTeachingRecord(record => ({
+      ...record,
+      lessons: {
+        ...record.lessons,
+        'removed-course': {
+          contentVersion: 1, stepId: 'x', status: 'in_progress',
+          updatedAt: '2026-01-01T00:00:00.000Z', draft: {}, attemptsByStep: {},
+        },
+      },
+    }))
+    expect(created.ok).toBe(true)
+    const built = buildLearningActionInput(NOW)
+    expect(built.lessons).toEqual([])
+    expect(built.introSeen).toBe(false)
   })
 })

@@ -112,6 +112,32 @@ it('resumes an in-progress lesson ahead of a guided session', () => {
   act(() => root.unmount())
 })
 
+it('resumes a completed P1 intro instead of skipping to the next course', () => {
+  resetStore()
+  const created = commitTeachingRecord(record => ({
+    ...record,
+    lessons: {
+      ...record.lessons,
+      'bfs-foundations': {
+        contentVersion: 1,
+        stepId: 'intro',
+        status: 'completed',
+        updatedAt: new Date().toISOString(),
+        draft: {},
+        attemptsByStep: {},
+      },
+    },
+  }))
+  expect(created.ok).toBe(true)
+  const { element, root } = renderHome()
+  expect(element.textContent).toContain('继续课程')
+  expect(element.textContent).toContain('一层一层地找最近')
+  expect(element.textContent).not.toContain('时间片轮转')
+  act(() => button(element, '开始').click())
+  expect(element.textContent).toContain('课程占位 /learning/lesson/bfs-foundations')
+  act(() => root.unmount())
+})
+
 it('offers the guided session when it is the strongest valid resume point', () => {
   resetStore()
   saveGuidedSession({ topic: '二分', stage: 1, messages: [] })

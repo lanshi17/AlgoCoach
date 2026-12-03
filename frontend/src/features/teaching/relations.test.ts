@@ -53,9 +53,25 @@ describe('relation evidence', () => {
       .find(item => item.relation.id === 'state-graph-word-transformation')
     expect(assisted?.state).toBe('assisted')
 
+    const inProgress = recordWith(recordStepAttempt({ ...baseLesson(), status: 'in_progress' }, attempt('word-transfer', { kind: 'transfer', assistance: 'hint' })).lesson)
+    const hinted = deriveRelationEvidence(inProgress, NOW)
+      .find(item => item.relation.id === 'state-graph-word-transformation')
+    expect(hinted?.label).toBe('有提示')
+    expect(hinted?.reason).not.toContain('完成')
+
     const touched = deriveRelationEvidence(recordWith(baseLesson()), NOW)
       .find(item => item.relation.id === 'state-graph-word-transformation')
     expect(touched?.state).toBe('touched')
+  })
+
+  it('keeps a completed P1 intro as touched work without claiming the current course is complete', () => {
+    const intro: TeachingLessonProgress = { ...baseLesson(), contentVersion: 1, stepId: 'intro', status: 'completed' }
+    const lesson = recordStepAttempt(intro, attempt('intro', { kind: 'prediction' })).lesson
+    const evidence = deriveRelationEvidence(recordWith(lesson), NOW)
+      .find(item => item.relation.id === 'bfs-equal-cost-shortest-path')
+    expect(evidence).toMatchObject({ state: 'touched', label: '已接触' })
+    expect(evidence?.reason).toContain('旧版')
+    expect(evidence?.reason).not.toContain('课程已完成')
   })
 
   it('does not treat an older course version as proof of the current relation', () => {
@@ -78,7 +94,10 @@ describe('relation evidence', () => {
 
   it('shows a due review and a real recommendation reason instead of guessing a weakness', () => {
     let lesson = baseLesson()
-    lesson = recordStepAttempt(lesson, attempt('weighted-boundary', { outcome: 'not_matched' })).lesson
+    lesson = recordStepAttempt(lesson, attempt('weighted-boundary', {
+      outcome: 'not_matched',
+      answer: { minEdges: 1, minCost: 1, equivalence: 'any' },
+    })).lesson
     const record = recordWith(lesson, next => ensureTeachingReviewCard(next, {
       lessonId: 'bfs-foundations',
       relationId: 'bfs-equal-cost-shortest-path',
@@ -87,8 +106,27 @@ describe('relation evidence', () => {
     }))
     const evidence = deriveRelationEvidence(record, NOW).find(item => item.relation.id === 'bfs-equal-cost-shortest-path')
     expect(evidence?.state).toBe('due')
-    expect(teachingReviewReason(record, 'bfs-foundations')).toBe('上次把最少步数当成了最低代价')
+    expect(teachingReviewReason(record, 'bfs-foundations')).toBe('上次作答把最低代价和最少步数填成了同一个数')
     expect(teachingReviewReason(null, 'bfs-foundations')).toBe('已到期')
+  })
+
+  it('falls back to the real due reason unless the structured answer shows the edge/cost confusion', () => {
+    const lesson = recordStepAttempt(baseLesson(), attempt('weighted-boundary', {
+      outcome: 'not_matched',
+      answer: { minEdges: 1, minCost: 2, equivalence: 'any' },
+    })).lesson
+    expect(teachingReviewReason(recordWith(lesson), 'bfs-foundations')).toBe('已到期')
+
+    const unstructured = recordStepAttempt(baseLesson(), attempt('weighted-boundary', { outcome: 'not_matched' })).lesson
+    expect(teachingReviewReason(recordWith(unstructured), 'bfs-foundations')).toBe('已到期')
+
+    const confused = recordStepAttempt(baseLesson(), attempt('weighted-boundary', {
+      outcome: 'not_matched', answer: { minEdges: 1, minCost: 1, equivalence: 'any' },
+    })).lesson
+    const corrected = recordStepAttempt(confused, attempt('weighted-boundary', {
+      answer: { minEdges: 1, minCost: 2, equivalence: 'positive' },
+    })).lesson
+    expect(teachingReviewReason(recordWith(corrected), 'bfs-foundations')).toBe('已到期')
   })
 
   it('exposes every relation with an implementation, condition or transfer type', () => {

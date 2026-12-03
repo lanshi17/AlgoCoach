@@ -123,10 +123,11 @@ try {
   }
   await send('Runtime.enable')
   await send('Log.enable')
-  await waitFor(`document.body.innerText.includes('学习路径')`, '学习空间', 60000)
+  await waitFor(`location.pathname === '/home' && !!${button('查看记录')}`, '学习首页', 60000)
 
   const routes = [
-    ['/home', '学习路径'],
+    ['/home', '直接选题'],
+    ['/learning/guided', '学习路径'],
     ['/workspace', '本地练习本'],
     ['/progress', '刷题进度'],
     ['/knowledge', '知识库'],
@@ -139,10 +140,13 @@ try {
     await assertNoOverflow(path)
     await screenshot(path.replaceAll('/', '_'))
   }
-
+  // Check both Home links by clicking them, not by forcing the destination URL.
+  await go('/home', '直接选题')
+  await clickText('打开引导')
+  await waitFor(`location.pathname === '/learning/guided' && document.body.innerText.includes('学习路径')`, '引导式学习')
+  await go('/home', '直接选题')
+  await clickText('查看记录')
   // Dashboard and its three learning modes.
-  await go('/home', '学习路径')
-  await clickText('学习记录')
   await waitFor(`location.pathname === '/learning/dashboard'`, '学习记录')
   for (const label of ['自学模式', '竞赛冲刺', '维护复习']) {
     await clickText(label, `模式 ${label}`)
