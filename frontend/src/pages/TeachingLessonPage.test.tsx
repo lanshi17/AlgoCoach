@@ -393,3 +393,24 @@ it('refuses to submit into a different workspace even if both records have the s
   expect(localStorage.getItem('algocoach.teaching.other')).toBe(other)
   act(() => root.unmount())
 })
+
+it('marks the invalid fields and keeps every entered value after a wrong answer', () => {
+  seedStep('weighted-boundary')
+  const { element, root } = renderLesson('/learning/lesson/bfs-foundations')
+  const numbers = element.querySelectorAll<HTMLInputElement>('input[inputmode="numeric"]')
+  const select = element.querySelector<HTMLSelectElement>('select')!
+  setInput(numbers[0], '1')
+  setInput(numbers[1], '10')
+  setSelect(select, 'positive')
+  act(() => button(element, '提交判断').click())
+
+  expect(numbers[0].getAttribute('aria-invalid')).toBe('true')
+  expect(numbers[1].getAttribute('aria-invalid')).toBe('true')
+  const describedBy = numbers[0].getAttribute('aria-describedby')
+  expect(describedBy).toBe('weighted-boundary-feedback')
+  expect(document.getElementById(describedBy!)?.textContent).toContain('代价要相加')
+  expect(numbers[1].value).toBe('10')
+  expect(select.value).toBe('positive')
+  act(() => root.unmount())
+})
+

@@ -47,13 +47,13 @@ export default function StepControls({
     return () => document.removeEventListener('visibilitychange', pauseWhenHidden)
   }, [playing, onPlayingChange])
 
-  const buttonClass = 'inline-flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-meta text-text-secondary transition-colors hover:border-ink-450 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40 md:h-8'
+  const buttonClass = 'inline-flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-full border border-teach-outline bg-teach-surface px-3 text-meta text-teach-ink-2 transition-colors hover:border-teach-ink-3 hover:text-teach-ink disabled:cursor-not-allowed disabled:opacity-40 md:h-8'
 
   return (
     <div
       role="group"
       aria-label={label}
-      className={`rounded-card border border-border bg-surface px-3 py-2.5 ${className}`}
+      className={`rounded-teach-card border border-teach-hairline bg-teach-surface px-3 py-2.5 ${className}`}
       onKeyDown={event => {
         const target = event.target as HTMLElement | null
         if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
@@ -70,7 +70,7 @@ export default function StepControls({
       }}
     >
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-auto text-meta tabular-nums text-text-secondary" aria-live={playing ? 'off' : 'polite'}>
+        <span className="mr-auto text-meta tabular-nums text-teach-ink-2" aria-live={playing ? 'off' : 'polite'}>
           第 {safeIndex + 1} / {Math.max(1, total)} 步
         </span>
         <button type="button" className={buttonClass} disabled={safeIndex <= 0} onClick={() => { onPlayingChange(false); stepTo(safeIndex - 1) }}>

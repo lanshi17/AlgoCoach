@@ -3,6 +3,11 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AlertCircle, ArrowLeft, ArrowRight, Lightbulb } from 'lucide-react'
 import Button from '@/components/Common/Button'
 import PageShell from '@/components/Common/PageShell'
+import AttemptHistory from '@/components/Teaching/AttemptHistory'
+import EvidencePanel from '@/components/Teaching/EvidencePanel'
+import LessonProgressRail from '@/components/Teaching/LessonProgressRail'
+import LessonStepHeader from '@/components/Teaching/LessonStepHeader'
+import TeachingPageFrame from '@/components/Teaching/TeachingPageFrame'
 import {
   cellsAtDistance, checkWordRoute, defaultMaze, sameCellSet, toggleWall,
   runMaze, WORD_LIST, WORD_START, WORD_TARGET, wordRouteRejectionLabel,
@@ -207,34 +212,43 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
   }
 
   return (
-    <PageShell title={lesson.title} icon={<Lightbulb size={18} />} actions={<Link to="/home" className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-meta text-text-secondary hover:bg-surface-muted hover:text-text-primary"><ArrowLeft size={14} />返回首页</Link>}>
+    <PageShell title={lesson.title} icon={<Lightbulb size={18} />} actions={<Link to="/home" className="teach-link inline-flex h-11 items-center gap-1 rounded-full px-3 text-meta md:h-8"><ArrowLeft size={14} />返回首页</Link>}>
       {ephemeral && (
-        <p role="alert" className="mb-4 rounded-card border border-warning/40 bg-surface-soft px-3 py-2 text-meta leading-5 text-text-secondary">
+        <p role="alert" className="mb-4 rounded-teach-card border border-warning/40 bg-teach-surface px-3 py-2 text-[12px] leading-5 text-teach-ink-2">
           本机教学进度无法读取，原值已保留。本次只在本页临时试用，不会保存。
         </p>
       )}
       {saveError && (
-        <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 rounded-card border border-danger/40 bg-surface-soft px-3 py-2 text-meta leading-5 text-text-secondary">
-          <AlertCircle size={14} className="text-danger" />
+        <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 rounded-teach-card border border-teach-danger/40 bg-teach-surface px-3 py-2 text-[12px] leading-5 text-teach-ink-2">
+          <AlertCircle size={14} className="text-teach-danger" />
           <span>{saveError}</span>
-          <button type="button" onClick={reload} className="font-medium text-accent hover:underline">重新载入</button>
+          <button type="button" onClick={reload} className="teach-link font-medium">重新载入</button>
         </div>
       )}
-      <nav aria-label="课程步骤" className="mb-4 flex flex-wrap gap-1.5">
-        {lesson.steps.map((step, index) => (
-          <span key={step.id} aria-current={index === currentIndex ? 'step' : undefined}
-            className={`rounded-full border px-2.5 py-1 text-[11px] ${index === currentIndex ? 'border-accent bg-accent-soft font-medium text-accent' : index < currentIndex ? 'border-border bg-surface text-text-secondary' : 'border-border bg-surface-soft text-text-muted'}`}>
-            {index + 1}. {step.title}
-          </span>
-        ))}
-      </nav>
-
-      <section className="rounded-panel border border-border bg-surface p-5 sm:p-6">
-        <h2 className="text-[18px] font-semibold tracking-title text-text-primary">{currentStep.title}</h2>
-        <p className="mt-2 max-w-3xl text-body leading-6 text-text-secondary">{currentStep.prompt}</p>
-        {!completed && <HintBlock step={currentStep} level={state.progress.hintsByStep?.[currentStep.id] ?? 0} onLevel={openHint} />}
-
-        <div className="mt-5">
+      <TeachingPageFrame
+        rail={<LessonProgressRail lesson={lesson} currentIndex={currentIndex} completed={completed} />}
+        header={(
+          <LessonStepHeader
+            step={currentStep}
+            index={currentIndex}
+            total={lesson.steps.length}
+            hintSlot={!completed
+              ? <HintBlock step={currentStep} level={state.progress.hintsByStep?.[currentStep.id] ?? 0} onLevel={openHint} />
+              : undefined}
+          />
+        )}
+        evidence={(
+          <EvidencePanel
+            attempts={state.progress.attemptsByStep[currentStep.id]}
+            hintLevel={state.progress.hintsByStep?.[currentStep.id] ?? 0}
+            completed={completed}
+          >
+            {state.progress.attemptsByStep[currentStep.id]
+              && <AttemptHistory attempts={state.progress.attemptsByStep[currentStep.id]} />}
+          </EvidencePanel>
+        )}
+      >
+        <div>
           {currentStep.id === 'maze-predict' && (
             <PredictionStep
               selected={form.prediction}
@@ -291,7 +305,6 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
                   setForm(current => ({ ...current, prediction: [] }))
                 }
               }}
-              attempts={state.progress.attemptsByStep['maze-trace']}
               feedback={feedback['maze-trace']}
               onRecord={() => {
                 const answer: TeachingAnswerValue = {
@@ -322,7 +335,6 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
             <WordStep
               form={form}
               onForm={updateForm}
-              attempts={state.progress.attemptsByStep['word-transfer']}
               feedback={feedback['word-transfer']}
               onSubmit={() => {
                 const route = form.wordRoute.split(/[\s,，>→-]+/).filter(Boolean)
@@ -391,7 +403,6 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
             <RoundRobinPredictStep
               form={form}
               onForm={updateForm}
-              attempts={state.progress.attemptsByStep['rr-predict']}
               feedback={feedback['rr-predict']}
               onSubmit={() => {
                 const run = runRoundRobin(defaultProcesses(), 2)
@@ -424,7 +435,6 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
               }}
               runs={rrRuns}
               errors={rrErrors}
-              attempts={state.progress.attemptsByStep['rr-experiment']}
               feedback={feedback['rr-experiment']}
               onRun={() => {
                 const parsed = parseProcessLines(form.rrProcesses)
@@ -486,10 +496,10 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
         </div>
 
         {completed ? (
-          <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-4">
-            {!ephemeral && <p role="status" className="text-meta text-success">已学完此课。</p>}
-            <Button variant="primary" size="sm" onClick={() => navigate('/home')}>返回首页</Button>
-            <Link to="/workspace" state={{ openPanel: 'problem' }} className="text-meta font-medium text-accent hover:underline">去题库继续练习</Link>
+          <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-teach-divider pt-4">
+            {!ephemeral && <p role="status" className="text-meta text-teach-success">已学完此课。</p>}
+            <Button variant="primary" size="sm" shape="pill" onClick={() => navigate('/home')}>返回首页</Button>
+            <Link to="/workspace" state={{ openPanel: 'problem' }} className="teach-link text-meta font-medium">去题库继续练习</Link>
           </div>
         ) : (
           <StepFooter
@@ -503,23 +513,28 @@ function LessonRunner({ lesson }: { lesson: TeachingLessonDefinition }) {
             onHome={() => navigate('/home')}
           />
         )}
-      </section>
+      </TeachingPageFrame>
     </PageShell>
   )
 }
 
 function HintBlock({ step, level, onLevel }: { step: TeachingStepDefinition; level: 0 | 1 | 2; onLevel: (level: 1 | 2) => void }) {
+  const buttonClass = 'inline-flex h-11 items-center gap-1.5 rounded-full border border-teach-outline px-3 text-meta text-teach-ink-2 transition-colors hover:border-teach-ink-3 hover:text-teach-ink md:h-9'
   return (
-    <div className="mt-3">
+    <div>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => onLevel(1)} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-2.5 text-meta text-text-secondary hover:border-ink-450 hover:text-text-primary">
+        <button type="button" onClick={() => onLevel(1)} className={buttonClass}>
           <Lightbulb size={13} />提示 1
         </button>
-        {level >= 1 && <button type="button" onClick={() => onLevel(2)} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-2.5 text-meta text-text-secondary hover:border-ink-450 hover:text-text-primary"><Lightbulb size={13} />提示 2</button>}
+        {level >= 1 && (
+          <button type="button" onClick={() => onLevel(2)} className={buttonClass}>
+            <Lightbulb size={13} />提示 2
+          </button>
+        )}
       </div>
-      {level >= 1 && <p className="mt-2 text-meta leading-5 text-text-secondary">提示 1：{step.hints[0]}</p>}
-      {level >= 2 && <p className="mt-1 text-meta leading-5 text-text-secondary">提示 2：{step.hints[1]}</p>}
-      {level > 0 && <p className="mt-1 text-[11px] text-text-muted">{level === 2 && step.id === 'weighted-boundary' ? '已看过部分答案' : '已使用提示'}；不当作无提示证据。</p>}
+      {level >= 1 && <p className="mt-2 text-[12px] leading-5 text-teach-ink-2">提示 1：{step.hints[0]}</p>}
+      {level >= 2 && <p className="mt-1 text-[12px] leading-5 text-teach-ink-2">提示 2：{step.hints[1]}</p>}
+      {level > 0 && <p className="mt-1 text-[11px] leading-5 text-teach-ink-3">{level === 2 && step.id === 'weighted-boundary' ? '已看过部分答案' : '已使用提示'}；不当作无提示证据。</p>}
     </div>
   )
 }
@@ -548,19 +563,14 @@ function PredictionStep({ selected, onSelect, run, attempts, feedback, onSubmit,
         </div>
       </div>
       <div className="space-y-3">
-        {attempts && (
-          <div className="space-y-2">
-            <AttemptSummary attempts={attempts} />
-            <LayerDiagram run={run} />
-          </div>
-        )}
+        {attempts && <LayerDiagram run={run} />}
         {feedback && <Feedback text={feedback.text} ok={feedback.ok} />}
       </div>
     </div>
   )
 }
 
-function TraceStep({ maze, run, index, playing, onIndex, onPlaying, onToggle, onReset, attempts, feedback, onRecord }: {
+function TraceStep({ maze, run, index, playing, onIndex, onPlaying, onToggle, onReset, feedback, onRecord }: {
   maze: MazeInput
   run: MazeRun
   index: number
@@ -569,7 +579,6 @@ function TraceStep({ maze, run, index, playing, onIndex, onPlaying, onToggle, on
   onPlaying: (playing: boolean) => void
   onToggle: (cell: Cell) => void
   onReset: () => void
-  attempts?: TeachingStepAttempts
   feedback?: { ok: boolean; text: string }
   onRecord: () => void
 }) {
@@ -592,16 +601,14 @@ function TraceStep({ maze, run, index, playing, onIndex, onPlaying, onToggle, on
           <Button onClick={onRecord}>记录这次观察</Button>
         </div>
       </div>
-      {attempts && <AttemptSummary attempts={attempts} />}
       {feedback && <Feedback text={feedback.text} ok={feedback.ok} />}
     </div>
   )
 }
 
-function WordStep({ form, onForm, attempts, feedback, onSubmit }: {
+function WordStep({ form, onForm, feedback, onSubmit }: {
   form: LessonForm
   onForm: (patch: Partial<LessonForm>) => void
-  attempts?: TeachingStepAttempts
   feedback?: { ok: boolean; text: string }
   onSubmit: () => void
 }) {
@@ -616,6 +623,8 @@ function WordStep({ form, onForm, attempts, feedback, onSubmit }: {
       </div>
       <label className="block text-meta text-text-secondary">候选路线（用 → 或 &gt; 分隔）
         <input value={form.wordRoute} onChange={event => onForm({ wordRoute: event.target.value })} placeholder="起点 → 中间词 → 终点"
+          aria-invalid={feedback && !feedback.ok ? true : undefined}
+          aria-describedby={feedback ? 'word-transfer-feedback' : undefined}
           className="mt-1 h-10 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-meta text-text-primary outline-none focus:border-accent" />
       </label>
       <div className="flex flex-wrap gap-2">
@@ -623,8 +632,7 @@ function WordStep({ form, onForm, attempts, feedback, onSubmit }: {
         <Button onClick={() => onForm({ wordChanges: '5', wordRoute: 'hit hot dot lot log cog' })}>填入合法偏长示例</Button>
         <Button onClick={() => onForm({ wordChanges: '2', wordRoute: 'hit dot cog' })}>填入违规示例</Button>
       </div>
-      {attempts && <AttemptSummary attempts={attempts} />}
-      {feedback && <Feedback text={feedback.text} ok={feedback.ok} />}
+      {feedback && <Feedback id="word-transfer-feedback" text={feedback.text} ok={feedback.ok} />}
     </div>
   )
 }
@@ -646,15 +654,21 @@ function WeightedStep({ form, onForm, attempts, feedback, onSubmit }: {
         <div className="flex flex-wrap gap-3">
           <label className="text-meta text-text-secondary">最少边数
             <input inputMode="numeric" value={form.weightedEdges} onChange={event => onForm({ weightedEdges: event.target.value })}
+              aria-invalid={feedback && !feedback.ok ? true : undefined}
+              aria-describedby={feedback ? 'weighted-boundary-feedback' : undefined}
               className="ml-2 h-9 w-16 rounded-md border border-border bg-surface px-2 text-meta text-text-primary outline-none focus:border-accent" />
           </label>
           <label className="text-meta text-text-secondary">最低总代价
             <input inputMode="numeric" value={form.weightedCost} onChange={event => onForm({ weightedCost: event.target.value })}
+              aria-invalid={feedback && !feedback.ok ? true : undefined}
+              aria-describedby={feedback ? 'weighted-boundary-feedback' : undefined}
               className="ml-2 h-9 w-16 rounded-md border border-border bg-surface px-2 text-meta text-text-primary outline-none focus:border-accent" />
           </label>
         </div>
         <label className="block text-meta text-text-secondary">最少边数与最低总代价何时等价？
           <select value={form.weightedEquivalence} onChange={event => onForm({ weightedEquivalence: event.target.value as LessonForm['weightedEquivalence'] })}
+            aria-invalid={feedback && !feedback.ok ? true : undefined}
+            aria-describedby={feedback ? 'weighted-boundary-feedback' : undefined}
             className="mt-1 h-10 w-full rounded-md border border-border bg-surface px-2 text-meta text-text-primary outline-none focus:border-accent">
             <option value="">请选择</option>
             <option value="positive">所有边权相同且为正时</option>
@@ -669,17 +683,15 @@ function WeightedStep({ form, onForm, attempts, feedback, onSubmit }: {
             <div><dt className="inline text-text-muted">绕行：</dt><dd className="inline">2 步 / 代价 2</dd></div>
           </dl>
         )}
-        {attempts && <AttemptSummary attempts={attempts} />}
-        {feedback && <Feedback text={feedback.text} ok={feedback.ok} />}
+          {feedback && <Feedback id="weighted-boundary-feedback" text={feedback.text} ok={feedback.ok} />}
       </div>
     </div>
   )
 }
 
-function RoundRobinPredictStep({ form, onForm, attempts, feedback, onSubmit }: {
+function RoundRobinPredictStep({ form, onForm, feedback, onSubmit }: {
   form: LessonForm
   onForm: (patch: Partial<LessonForm>) => void
-  attempts?: TeachingStepAttempts
   feedback?: { ok: boolean; text: string }
   onSubmit: () => void
 }) {
@@ -688,6 +700,8 @@ function RoundRobinPredictStep({ form, onForm, attempts, feedback, onSubmit }: {
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-meta text-text-secondary">时刻 0 开始运行
           <select value={form.rrFirst} onChange={event => onForm({ rrFirst: event.target.value })}
+            aria-invalid={feedback && !feedback.ok ? true : undefined}
+            aria-describedby={feedback ? 'rr-predict-feedback' : undefined}
             className="ml-2 h-9 rounded-md border border-border bg-surface px-2 text-meta text-text-primary outline-none focus:border-accent">
             <option value="">请选择</option>
             {defaultProcesses().map(process => <option key={process.id} value={process.id}>{process.id}</option>)}
@@ -695,23 +709,23 @@ function RoundRobinPredictStep({ form, onForm, attempts, feedback, onSubmit }: {
         </label>
         <label className="text-meta text-text-secondary">切换次数
           <input inputMode="numeric" value={form.rrSwitches} onChange={event => onForm({ rrSwitches: event.target.value })}
+            aria-invalid={feedback && !feedback.ok ? true : undefined}
+            aria-describedby={feedback ? 'rr-predict-feedback' : undefined}
             className="ml-2 h-9 w-16 rounded-md border border-border bg-surface px-2 text-meta text-text-primary outline-none focus:border-accent" />
         </label>
       </div>
       <p className="text-[11px] leading-5 text-text-muted">夹具：A(0,5)、B(1,3)、C(2,1)，时间片 2。切换成本记为 0。</p>
       <Button variant="primary" onClick={onSubmit}>提交预测</Button>
-      {attempts && <AttemptSummary attempts={attempts} />}
-      {feedback && <Feedback text={feedback.text} ok={feedback.ok} />}
+      {feedback && <Feedback id="rr-predict-feedback" text={feedback.text} ok={feedback.ok} />}
     </div>
   )
 }
 
-function RoundRobinExperimentStep({ form, onForm, runs, errors, attempts, feedback, onRun, onRecord }: {
+function RoundRobinExperimentStep({ form, onForm, runs, errors, feedback, onRun, onRecord }: {
   form: LessonForm
   onForm: (patch: Partial<LessonForm>) => void
   runs: { a: RoundRobinRun; b: RoundRobinRun } | null
   errors: string[]
-  attempts?: TeachingStepAttempts
   feedback?: { ok: boolean; text: string }
   onRun: () => void
   onRecord: () => void
@@ -720,21 +734,27 @@ function RoundRobinExperimentStep({ form, onForm, runs, errors, attempts, feedba
     <div className="space-y-3">
       <label className="block text-meta text-text-secondary">进程（每行：ID 到达时间 运行时间）
         <textarea value={form.rrProcesses} onChange={event => onForm({ rrProcesses: event.target.value })} rows={4}
+          aria-invalid={errors.length > 0 || Boolean(feedback && !feedback.ok) ? true : undefined}
+          aria-describedby={errors.length > 0 ? 'rr-experiment-errors' : feedback ? 'rr-experiment-feedback' : undefined}
           className="mt-1 w-full resize-y rounded-md border border-border bg-surface px-2.5 py-2 font-mono text-meta text-text-primary outline-none focus:border-accent" />
       </label>
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-meta text-text-secondary">时间片 A
           <input inputMode="numeric" value={form.rrQuantumA} onChange={event => onForm({ rrQuantumA: event.target.value })}
+            aria-invalid={errors.length > 0 || Boolean(feedback && !feedback.ok) ? true : undefined}
+            aria-describedby={errors.length > 0 ? 'rr-experiment-errors' : feedback ? 'rr-experiment-feedback' : undefined}
             className="ml-2 h-9 w-16 rounded-md border border-border bg-surface px-2 text-meta text-text-primary outline-none focus:border-accent" />
         </label>
         <label className="text-meta text-text-secondary">时间片 B
           <input inputMode="numeric" value={form.rrQuantumB} onChange={event => onForm({ rrQuantumB: event.target.value })}
+            aria-invalid={errors.length > 0 || Boolean(feedback && !feedback.ok) ? true : undefined}
+            aria-describedby={errors.length > 0 ? 'rr-experiment-errors' : feedback ? 'rr-experiment-feedback' : undefined}
             className="ml-2 h-9 w-16 rounded-md border border-border bg-surface px-2 text-meta text-text-primary outline-none focus:border-accent" />
         </label>
         <Button variant="primary" onClick={onRun}>运行两种时间片</Button>
       </div>
       {errors.length > 0 && (
-        <ul role="alert" className="space-y-1 rounded-card border border-danger/40 bg-surface-soft px-3 py-2 text-meta leading-5 text-text-secondary">
+        <ul id="rr-experiment-errors" role="alert" className="space-y-1 rounded-card border border-danger/40 bg-surface-soft px-3 py-2 text-meta leading-5 text-text-secondary">
           {errors.map((error, index) => <li key={index}>{error}</li>)}
         </ul>
       )}
@@ -761,8 +781,7 @@ function RoundRobinExperimentStep({ form, onForm, runs, errors, attempts, feedba
           </div>
         </div>
       )}
-      {attempts && <AttemptSummary attempts={attempts} />}
-      {feedback && <Feedback text={feedback.text} ok={feedback.ok} />}
+      {feedback && <Feedback id="rr-experiment-feedback" text={feedback.text} ok={feedback.ok} />}
     </div>
   )
 }
@@ -817,45 +836,27 @@ function StepFooter({ lesson, step, attempts, onNext, onHome }: {
   const stepPosition = stepIndex(lesson, step.id)
   const isLast = stepPosition === lesson.steps.length - 1
   if (!attempts) {
-    return <p className="mt-5 border-t border-border pt-4 text-[11px] text-text-muted">先形成一次有效尝试并看过反馈，再继续下一步。</p>
+    return <p className="mt-5 border-t border-teach-divider pt-4 text-[11px] leading-5 text-teach-ink-3">先形成一次有效尝试并看过反馈，再继续下一步。</p>
   }
   return (
-    <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-4">
-      <p className="text-meta text-text-secondary">这一步已有 {attempts.attemptNo} 次有效提交；首答会保留。</p>
-      {!isLast && <Button variant="primary" size="sm" onClick={onNext}>下一步<ArrowRight size={14} /></Button>}
-      <Button size="sm" onClick={onHome}>完成并返回</Button>
+    <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-teach-divider pt-4">
+      <p className="text-meta text-teach-ink-2">这一步已有 {attempts.attemptNo} 次有效提交；首答会保留。</p>
+      {!isLast && <Button variant="primary" size="sm" shape="pill" onClick={onNext}>下一步<ArrowRight size={14} /></Button>}
+      <Button size="sm" shape="pill" onClick={onHome}>完成并返回</Button>
     </div>
   )
 }
 
-function AttemptSummary({ attempts }: { attempts: TeachingStepAttempts }) {
-  const first = attempts.first
-  const latest = attempts.latest ?? attempts.first
+function Feedback({ text, ok, id }: { text: string; ok: boolean; id?: string }) {
   return (
-    <div className="space-y-1 rounded-card border border-border bg-surface-soft px-3 py-2 text-[11px] leading-5">
-      <p><span className="text-text-muted">首答：</span><span className="break-words text-text-secondary">{answerText(first.answer)}</span><span className="text-text-muted">（{first.outcome === 'matched' ? '正确' : first.outcome === 'not_matched' ? '未匹配' : '已观察'}，{assistanceText(first.assistance)}）</span></p>
-      {attempts.latest && attempts.latest.id !== first.id && (
-        <p><span className="text-text-muted">最后一答：</span><span className="break-words text-text-secondary">{answerText(latest.answer)}</span><span className="text-text-muted">（{latest.outcome === 'matched' ? '正确' : latest.outcome === 'not_matched' ? '未匹配' : '已观察'}，{assistanceText(latest.assistance)}）</span></p>
-      )}
-      <p className="text-[11px] text-text-muted">只保留首答和最后一答，不宣称保存全部尝试。</p>
-    </div>
+    <p
+      id={id}
+      role={ok ? 'status' : 'alert'}
+      className={`rounded-teach-card border bg-teach-surface px-3 py-2 text-[13px] leading-5 text-teach-ink-2 ${ok ? 'border-teach-success/40' : 'border-warning/50'}`}
+    >
+      {ok ? '已通过这一步：' : '再看一眼：'}{text}
+    </p>
   )
-}
-
-function Feedback({ text, ok }: { text: string; ok: boolean }) {
-  return <p role="status" className={`rounded-card border px-3 py-2 text-meta leading-5 ${ok ? 'border-success/40 text-text-secondary' : 'border-warning/40 text-text-secondary'}`}>{text}</p>
-}
-
-function answerText(answer: TeachingAnswerValue | undefined): string {
-  if (answer === undefined) return '无'
-  if (typeof answer === 'string' || typeof answer === 'number' || typeof answer === 'boolean') return String(answer)
-  if (Array.isArray(answer)) return answer.length ? answer.join('、') : '空'
-  if (Array.isArray(answer.route)) return `${answer.route.join(' → ')}（${answer.changes} 次）`
-  return Object.entries(answer).map(([key, value]) => `${key}=${Array.isArray(value) ? value.join('/') : value}`).join('，')
-}
-
-function assistanceText(assistance: TeachingAssistance): string {
-  return assistance === 'none' ? '无提示' : assistance === 'hint' ? '有提示' : '看过解析'
 }
 
 function loadRunner(lesson: TeachingLessonDefinition, workspaceId: string): RunnerState {

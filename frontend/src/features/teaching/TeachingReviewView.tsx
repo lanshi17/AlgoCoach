@@ -150,15 +150,15 @@ export default function TeachingReviewView({ lesson, cardId }: { lesson: Teachin
   return (
     <PageShell title="到期回想" icon={<Lightbulb size={18} />} width="narrow"
       actions={<Link to="/home" className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-meta text-text-secondary hover:bg-surface-muted hover:text-text-primary"><ArrowLeft size={14} />返回首页</Link>}>
-      <section className="rounded-panel border border-border bg-surface p-5 sm:p-6">
-        <p className="text-label font-medium uppercase tracking-[0.12em] text-text-muted">{lesson.title}</p>
-        <h2 className="mt-2 text-[18px] font-semibold tracking-title text-text-primary">{lesson.review?.title ?? '换一个条件再判断一次'}</h2>
-        <p className="mt-2 text-meta leading-5 text-text-secondary">先作答；答题不等于已评分。看过反馈后，再用自评安排下次复习。</p>
+      <section className="teach-section p-5 sm:p-6">
+        <p className="text-label font-medium uppercase tracking-[0.12em] text-teach-ink-3">{lesson.title}</p>
+        <h2 className="teach-section-title mt-2">{lesson.review?.title ?? '换一个条件再判断一次'}</h2>
+        <p className="mt-2 text-[13px] leading-5 text-teach-ink-2">先作答；答题不等于已评分。看过反馈后，再用自评安排下次复习。</p>
 
         {knownRelation && <>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button type="button" disabled={saved} onClick={() => saveHint(1)} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-2.5 text-meta text-text-secondary hover:border-ink-450 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"><Lightbulb size={13} />提示 1</button>
-            {hintLevel >= 1 && <button type="button" disabled={saved} onClick={() => saveHint(2)} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-2.5 text-meta text-text-secondary hover:border-ink-450 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"><Lightbulb size={13} />提示 2</button>}
+            <button type="button" disabled={saved} onClick={() => saveHint(1)} className="inline-flex h-11 items-center gap-1.5 rounded-full border border-teach-outline px-3 text-meta text-teach-ink-2 transition-colors hover:border-teach-ink-3 hover:text-teach-ink disabled:cursor-not-allowed disabled:opacity-40 md:h-9"><Lightbulb size={13} />提示 1</button>
+            {hintLevel >= 1 && <button type="button" disabled={saved} onClick={() => saveHint(2)} className="inline-flex h-11 items-center gap-1.5 rounded-full border border-teach-outline px-3 text-meta text-teach-ink-2 transition-colors hover:border-teach-ink-3 hover:text-teach-ink disabled:cursor-not-allowed disabled:opacity-40 md:h-9"><Lightbulb size={13} />提示 2</button>}
           </div>
           {hintLevel >= 1 && <p className="mt-2 text-meta leading-5 text-text-secondary">提示 1：{relationId === 'round-robin-quantum' ? '先找每个进程第一次占用 CPU 的时刻。' : '把直达和绕行分别数边数、加代价。'}</p>}
           {hintLevel >= 2 && <p className="mt-1 text-meta leading-5 text-text-secondary">提示 2：{relationId === 'round-robin-quantum' ? '时间片 3 的片段是 A[0,3)、B[3,6)、C[6,7)、A[7,9)。' : 'S→T 一条边、代价 5；S→X→T 两条边、代价 2。'}</p>}
@@ -169,12 +169,12 @@ export default function TeachingReviewView({ lesson, cardId }: { lesson: Teachin
           {relationId === 'bfs-equal-cost-shortest-path' ? (
             <div className="grid gap-4 sm:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
               <WeightedDiagram nodes={SXT_NODES} edges={SXT_EDGES} label="有向图：S 到 T 直达代价 5；S 到 X 代价 1，X 到 T 代价 1。" />
-              <BfsReviewForm form={form} onForm={next => setForm(current => ({ ...current, ...next }))} />
+              <BfsReviewForm form={form} invalid={Boolean(error)} onForm={next => setForm(current => ({ ...current, ...next }))} />
             </div>
           ) : relationId === 'round-robin-quantum' ? (
             <div className="space-y-3">
               <p className="text-meta leading-5 text-text-secondary">夹具：A(0,5)、B(1,3)、C(2,1)。使用时间片 3。</p>
-              <RoundRobinReviewForm form={form} onForm={next => setForm(current => ({ ...current, ...next }))} />
+              <RoundRobinReviewForm form={form} invalid={Boolean(error)} onForm={next => setForm(current => ({ ...current, ...next }))} />
             </div>
           ) : (
             <p role="alert" className="rounded-card border border-warning/40 bg-surface-soft px-3 py-2 text-meta text-text-secondary">
@@ -200,7 +200,7 @@ export default function TeachingReviewView({ lesson, cardId }: { lesson: Teachin
             <div className="mt-2 flex flex-wrap gap-2">
               {REVIEW_RATING_OPTIONS.map(option => (
                 <button key={option.value} type="button" onClick={() => rate(option.value)}
-                  className="rounded-full border border-border px-3 py-1.5 text-xs text-text-secondary hover:bg-surface-muted">
+                  className="inline-flex min-h-11 items-center rounded-full border border-teach-outline px-3.5 text-[13px] text-teach-ink-2 transition-colors hover:border-teach-ink-3 hover:text-teach-ink md:min-h-9">
                   {option.label}
                 </button>
               ))}
@@ -209,7 +209,7 @@ export default function TeachingReviewView({ lesson, cardId }: { lesson: Teachin
         )}
 
         {rated && <p role="status" className="mt-3 inline-flex items-center gap-1.5 text-meta text-success"><Check size={14} />{rated}</p>}
-        {error && <p role="alert" className="mt-3 text-meta text-danger">{error}</p>}
+        {error && <p id="review-error" role="alert" className="mt-3 text-meta text-teach-danger">{error}</p>}
         <p className="mt-3 text-[11px] text-text-muted">答题和自评是两件事：跳过不会改变到期计划，重复评分不会重复推进。</p>
       </section>
     </PageShell>
@@ -219,29 +219,36 @@ export default function TeachingReviewView({ lesson, cardId }: { lesson: Teachin
 function ReviewShell({ title, children }: { title: string; children: ReactNode }) {
   return (
     <PageShell title={title} icon={<AlertCircle size={18} />} width="narrow">
-      <div className="rounded-panel border border-border bg-surface p-6 text-meta leading-5 text-text-secondary">
+      <div className="teach-surface p-6 text-[13px] leading-5 text-teach-ink-2">
         {children}
-        <Link to="/home" className="mt-3 inline-flex items-center gap-1.5 text-body font-medium text-accent hover:underline"><ArrowLeft size={15} />返回学习首页</Link>
+        <Link to="/home" className="teach-link mt-3 inline-flex items-center gap-1.5 text-body font-medium"><ArrowLeft size={15} />返回学习首页</Link>
       </div>
     </PageShell>
   )
 }
 
-function BfsReviewForm({ form, onForm }: { form: ReviewForm; onForm: (patch: Partial<ReviewForm>) => void }) {
+function BfsReviewForm({ form, invalid, onForm }: { form: ReviewForm; invalid: boolean; onForm: (patch: Partial<ReviewForm>) => void }) {
+  const invalidProps = {
+    'aria-invalid': invalid || undefined,
+    'aria-describedby': invalid ? 'review-error' : undefined,
+  }
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-3">
         <label className="text-meta text-text-secondary">最少边数
           <input inputMode="numeric" value={form.minEdges} onChange={event => onForm({ minEdges: event.target.value })}
+            {...invalidProps}
             className="ml-2 h-9 w-16 rounded-md border border-border bg-surface px-2 text-meta text-text-primary outline-none focus:border-accent" />
         </label>
         <label className="text-meta text-text-secondary">最低总代价
           <input inputMode="numeric" value={form.minCost} onChange={event => onForm({ minCost: event.target.value })}
+            {...invalidProps}
             className="ml-2 h-9 w-16 rounded-md border border-border bg-surface px-2 text-meta text-text-primary outline-none focus:border-accent" />
         </label>
       </div>
       <label className="block text-meta text-text-secondary">两个目标何时等价？
         <select value={form.equivalence} onChange={event => onForm({ equivalence: event.target.value as ReviewForm['equivalence'] })}
+          {...invalidProps}
           className="mt-1 h-10 w-full rounded-md border border-border bg-surface px-2 text-meta text-text-primary outline-none focus:border-accent">
           <option value="">请选择</option>
           <option value="positive">所有边权相同且为正时</option>
@@ -253,15 +260,21 @@ function BfsReviewForm({ form, onForm }: { form: ReviewForm; onForm: (patch: Par
   )
 }
 
-function RoundRobinReviewForm({ form, onForm }: { form: ReviewForm; onForm: (patch: Partial<ReviewForm>) => void }) {
+function RoundRobinReviewForm({ form, invalid, onForm }: { form: ReviewForm; invalid: boolean; onForm: (patch: Partial<ReviewForm>) => void }) {
+  const invalidProps = {
+    'aria-invalid': invalid || undefined,
+    'aria-describedby': invalid ? 'review-error' : undefined,
+  }
   return (
     <div className="flex flex-wrap items-end gap-3">
       <label className="text-meta text-text-secondary">切换次数
         <input inputMode="numeric" value={form.switches} onChange={event => onForm({ switches: event.target.value })}
+          {...invalidProps}
           className="ml-2 h-9 w-16 rounded-md border border-border bg-surface px-2 text-meta text-text-primary outline-none focus:border-accent" />
       </label>
       <label className="text-meta text-text-secondary">首次响应最晚的进程
         <select value={form.lastProcess} onChange={event => onForm({ lastProcess: event.target.value })}
+          {...invalidProps}
           className="ml-2 h-9 rounded-md border border-border bg-surface px-2 text-meta text-text-primary outline-none focus:border-accent">
           <option value="">请选择</option>
           {FIXTURE_PROCESSES.map(process => <option key={process.id} value={process.id}>{process.id}</option>)}
@@ -276,7 +289,7 @@ function ReviewFeedback({ relationId, form }: { relationId: string; form: Review
   const run = relationId === 'round-robin-quantum' ? runRoundRobin(FIXTURE_PROCESSES, 3) : null
   return (
     <div className="mt-4 space-y-3">
-      <p role="status" className={`rounded-card border px-3 py-2 text-meta leading-5 ${review.ok ? 'border-success/40' : 'border-warning/40'} text-text-secondary`}>{review.text}</p>
+      <p role="status" className={`rounded-teach-card border bg-teach-surface px-3 py-2 text-[13px] leading-5 ${review.ok ? 'border-teach-success/40' : 'border-warning/50'} text-teach-ink-2`}>{review.text}</p>
       {run && <RoundRobinTimeline run={run} title="时间片 3" />}
     </div>
   )
