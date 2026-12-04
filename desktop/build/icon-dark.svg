@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>AlgoCoach (dark)</title>
+  <rect width="1024" height="1024" rx="225" fill="#14110E"/>
+  <g fill="#EAE4D8">
+    <path d="M340 266H420V311H375V713H420V758H340A10 10 0 0 1 330 748V276A10 10 0 0 1 340 266Z"/>
+    <path d="M684 266H604V311H649V713H604V758H684A10 10 0 0 0 694 748V276A10 10 0 0 0 684 266Z"/>
+    <circle cx="512" cy="512" r="36"/>
+  </g>
+</svg>
