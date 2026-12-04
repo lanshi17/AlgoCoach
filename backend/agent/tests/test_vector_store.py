@@ -218,10 +218,21 @@ async def test_invalid_records_and_collections_are_rejected(store):
         await store.upsert(COLLECTION_PROBLEM_CONTENT, [VectorRecord("id", "   ")])
 
 
-async def test_upsert_batches_large_record_sets(store):
+async def test_upsert_batches_large_record_sets(store, monkeypatch):
+    batch_sizes: list[int] = []
+
+    class RecordingCollection:
+        def upsert(self, *, ids, documents, metadatas):
+            batch_sizes.append(len(ids))
+
+        def count(self):
+            return sum(batch_sizes)
+
+    monkeypatch.setattr(store, "_collection", lambda name: RecordingCollection())
     records = [
         VectorRecord(f"doc-{index}", f"document number {index}", {"chunk": index})
         for index in range(300)
     ]
     assert await store.upsert(COLLECTION_PROBLEM_CONTENT, records) == 300
+    assert batch_sizes == [256, 44]
     assert await store.count(COLLECTION_PROBLEM_CONTENT) == 300
