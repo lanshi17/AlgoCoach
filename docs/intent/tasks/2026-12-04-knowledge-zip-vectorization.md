@@ -6,7 +6,7 @@ Tooling: repo-native
 Risk: medium (ingestion path + embedding transport)
 Design status: reviewed
 Implementation: implemented
-Verification: passed locally (AC-1–AC-3)
+Verification: passed locally (AC-1–AC-3); CI-enforced green on 2c65ad1
 Evidence: unknown
 
 ## Context
@@ -92,6 +92,11 @@ status().indexedChunks == 362; search "BFS 广度优先搜索队列" top hit:
   04-算法与编程/01-算法套路/BFS 算法解题套路框架.md (relative path preserved)
 reindex() -> {"files": 1, "chunks": 362}; remove_source() -> 362 removed, 0 left
 extraction audit: 49 entries, 362 chunks, 0 residual markdown/HTML image refs
+
+EVIDENCE-214  CI-enforced (run 47345772178, commit 2c65ad1, conclusion success)
+GitHub Actions ci.yml: agent (ruff 0.15.17 / mypy 1.18.2 / pytest 9.2.0),
+  gateway (mvn test), frontend (vitest + build), remotion, desktop-contract,
+  desktop-macos-arm64 all success; Publish Release Assets skipped (push, not tag)
 ```
 
 Notes:
