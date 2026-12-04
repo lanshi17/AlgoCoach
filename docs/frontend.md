@@ -19,7 +19,7 @@
 - 不直接调用 LeetCode GraphQL（由 Java 网关代理）
 - 不直接调用 Claude API（由 Python agent 服务代理）
 - 不在 FOCUS 模式下显示任何 AI 相关 UI（包括补全、提示、chat 输入框）
-- 代码草稿和当前题目保存在本机 localStorage，并按 workspace key 隔离，以便重新打开应用后继续练习；代码编辑器的纵向滚动位置按「文档（题目或课程阶段）+ 语言」保存在 `workspaceStorageKey('algocoach.editorScroll')`（最多 30 个文档），切换文档或重新打开时恢复；后端 episodic 只保存判题状态、题目标签与用时，不保存源码，并随当前 workspace 归属
+- 代码草稿和当前题目保存在本机 localStorage，并按 workspace key 隔离，以便重新打开应用后继续练习；代码编辑器的纵向滚动位置按「文档（题目或课程阶段）+ 语言」保存在 `workspaceStorageKey('algocoach.editorScroll')`（最多 30 个文档），切换文档或重新打开时恢复；后端 episodic 只保存判题状态、题目标签与用时，不保存源码，并随当前 workspace 归属；完整的前端记忆键见 §6.6
 - 不在前端存储任何 Cookie 明文（Cookie 只存在 Java 网关的 SQLite）
 
 ---
@@ -643,6 +643,29 @@ interface AppState {
 自动同步使用同一个 v2 包和同一个合并规则：设置页填写共享同步服务的 Gateway 地址和 `ALGOCOACH_SYNC_TOKEN` 后，前端在启动、每 60 秒、页面重新可见和网络恢复时，先导出本地包，`POST {hub}/api/agent/memory/sync?workspaceId=...`（带 `X-AlgoCoach-Sync-Token`），再把服务端合并后的包导入本机。定时器与 visibility/online 监听由 `startAutoSyncLoop` 统一管理，注入 runner 的测试覆盖启动、间隔、隐藏跳过、恢复可见、online 和清理。服务端未配置令牌时端点返回 503；令牌错误返回 403。两台设备必须使用相同 workspace ID；跨 Origin 访问时，hub 的 Gateway 还要通过 `ALGOCOACH_ALLOWED_ORIGINS` 放行网页 Origin。令牌只保存在本机 localStorage，不进入导出包、日志或 Git。后台失败会记录时间与最长 200 字的安全错误并通知设置页；成功同步清除该记录，失败不会打断训练，也不会记录令牌或请求包体。
 
 ---
+
+### 6.6 页面记忆（本机界面状态）
+
+选题面板、编辑器、对话和大纲会把「上次看到哪里」保存在当前工作区的 localStorage，重新打开应用时接着用。所有键都经 `workspaceStorageKey(...)` 按工作区隔离（默认工作区保持原键名），只保存界面状态与滚动偏移，不保存聊天正文或用户代码；读取时逐字段校验，损坏或越界数据回退默认值。
+
+| 键 | 记住什么 | 身份 / 作用域 | 写入与恢复 |
+|---|---|---|---|
+| `algocoach.lastRoute` | 最后访问的路由 | 工作区 | 路由变化写入（`/` 不写）；从 `/` 启动时恢复，非法值或缺失回落 `/home` |
+| `algocoach.problemPickerPrefs` | 题库平台、难度、专项、页码、显示已 AC | 工作区 | 变更即写；打开选题面板时恢复，难度仅 LeetCode 生效，专项需属于当前平台，页码须为 ≥1 整数 |
+| `algocoach.problemSearchHistory` | 最近搜索关键词（≤8 条） | 工作区，选题面板与「LeetCode 实战」筛选共用 | 回车、失焦或点击记录时去重置顶；不自动套用，可一键清空 |
+| `algocoach.problemListScroll` | 工作区选题列表滚动位置 | 列表身份（平台/页码/难度/专项/已 AC/关键词） | 滚动停止 200ms 写入、卸载补写；同身份恢复，身份变化回到顶部 |
+| `algocoach.problemStatementScroll` | 题目描述面板滚动位置 | `平台:题号` | 同上；切换题目回到顶部 |
+| `algocoach.editorScroll` | Monaco 代码区滚动位置 | `workspace:平台:题号:语言` 或 `guided:课程会话:阶段:语言`，最多 30 个文档 | 滚动停止 200ms 写入、切文档与卸载补写；编辑器挂载或切换文档时恢复 |
+| `algocoach.guidedPracticeOpen` | 「LeetCode 实战」是否展开 | 工作区 | 展开/收起即写；记住为展开时进入代码阶段会自动展开并请求题库 |
+| `algocoach.guidedPracticeBinding` | 已绑定的真题 | 课程会话 + 阶段，最多 12 条 | 绑定成功写入（只存题名、模板与样例，丢弃题面正文）；进入同一阶段恢复，默认模板换成该题模板，自定义代码不动 |
+| `algocoach.guidedProblemListScroll` | 实战选题列表滚动位置 | 主题 + 筛选词 | 200ms 防抖 + 卸载补写；同身份恢复，换主题或筛选词回到顶部 |
+| `algocoach.guidedOutlineScroll` | 学习大纲滚动位置 | 课程会话 | 200ms 防抖 + 卸载补写；重新打开课程或展开大纲时恢复 |
+| `algocoach.guidedConversationScroll` | 引导对话区滚动位置 | 课程会话 | 200ms 防抖 + 卸载补写；恢复位置不在底部时暂停「跟随最新回复」 |
+| `algocoach.chatScroll` | 工作区聊天滚动位置 | `平台:题号` 或 `__global__` | 200ms 防抖 + 卸载补写；只存偏移，不存消息内容 |
+
+代码语言偏好单独使用全局键 `algocoach.language`（不按工作区隔离，工作区顶栏与引导式代码区共用，缺省分别为 Rust / Python 3），见 §3.3 与 §3.10。
+
+其他既有本地状态（未改动）：`algocoach.workspaceLayout`、`algocoach.guidedLayout`、`algocoach.guidedLearning`、`algocoach.problemDrafts`、`algocoach.activeProblem`、`algocoach.theme`、`algocoach.coachPrefs`、`algocoach.teaching`。
 
 ## 7. Monaco Editor 集成细节
 
