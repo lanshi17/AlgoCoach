@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { leetcodeService, type SubmissionResultDto } from '@/services/leetcodeService'
 import { isGuidedCodeTemplate } from '@/services/guidedCodeTemplates'
 import { problemSnippet, topicSlugsFor } from '@/services/guidedLeetCode'
+import { readGuidedBinding, saveGuidedBinding } from '@/services/guidedPracticeBinding'
 import type { CodeLanguage, Problem, RunResult } from '@/types'
 
 export function useGuidedProblemList(topic: string, open: boolean) {
@@ -41,6 +42,7 @@ export function useGuidedProblemList(topic: string, open: boolean) {
 }
 
 interface ProblemBindingInput {
+  sessionId: string
   stageId: string
   language: CodeLanguage
   code: string
@@ -49,8 +51,8 @@ interface ProblemBindingInput {
 }
 
 export function useGuidedProblemBinding(input: ProblemBindingInput) {
-  const { stageId, language, code, disabled, onReplaceCode } = input
-  const [selected, setSelected] = useState<Problem | null>(null)
+  const { sessionId, stageId, language, code, disabled, onReplaceCode } = input
+  const [selected, setSelected] = useState<Problem | null>(() => readGuidedBinding(sessionId, stageId))
   const [selecting, setSelecting] = useState(false)
   const [selectionError, setSelectionError] = useState('')
   const lastSnippet = useRef('')
@@ -58,10 +60,10 @@ export function useGuidedProblemBinding(input: ProblemBindingInput) {
   codeRef.current = code
 
   useEffect(() => {
-    setSelected(null)
+    setSelected(readGuidedBinding(sessionId, stageId))
     setSelectionError('')
     lastSnippet.current = ''
-  }, [stageId])
+  }, [sessionId, stageId])
 
   useEffect(() => {
     if (!selected) return
@@ -86,6 +88,7 @@ export function useGuidedProblemBinding(input: ProblemBindingInput) {
         && codeRef.current !== lastSnippet.current
       if (wouldReplaceCustomCode && !window.confirm('绑定 LeetCode 题目会替换当前代码，继续？')) return false
       setSelected(detail)
+      saveGuidedBinding(sessionId, stageId, detail)
       if (snippet) {
         lastSnippet.current = snippet
         onReplaceCode(snippet)

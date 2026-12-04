@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '@/stores/useAppStore'
 import { LANGUAGE_OPTIONS, MONACO_LANGUAGES } from '@/services/languages'
+import { useMonacoScrollMemory, type ScrollableMonacoEditor } from '@/hooks/useMonacoScrollMemory'
 import TestCasePanel from './TestCasePanel'
 import SubmissionResult from './SubmissionResult'
 
@@ -25,10 +26,15 @@ export default function EditorPanel() {
     submitLoading: state.submitLoading,
   })))
   const editorRef = useRef<unknown>(null)
+  const scrollScope = activeProblem
+    ? `workspace:${activeProblem.platform}:${activeProblem.platformId}`
+    : 'workspace:untitled'
+  const attachScrollMemory = useMonacoScrollMemory(`${scrollScope}:${lang}`)
 
   // When a new problem loads, populate code from its snippet
   const handleEditorMount = (editor: unknown) => {
     editorRef.current = editor
+    attachScrollMemory(editor as ScrollableMonacoEditor)
   }
 
   const isEditable = !submitLoading && (mode === 'FOCUS' || mode === 'REVIEW')

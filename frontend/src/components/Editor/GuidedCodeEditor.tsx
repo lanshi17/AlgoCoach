@@ -3,6 +3,7 @@ import { RotateCcw } from 'lucide-react'
 import { useAppStore } from '@/stores/useAppStore'
 import { LANGUAGE_OPTIONS, MONACO_LANGUAGES } from '@/services/languages'
 import { isGuidedCodeTemplate } from '@/services/guidedCodeTemplates'
+import { useMonacoScrollMemory, type ScrollableMonacoEditor } from '@/hooks/useMonacoScrollMemory'
 import type { CodeLanguage } from '@/types'
 
 const MonacoEditor = lazy(() => import('./MonacoCodeEditor'))
@@ -24,6 +25,8 @@ interface GuidedCodeEditorProps {
   submitted: boolean
   /** FOCUS silences the coach, so assessment submission is unavailable while code stays editable. */
   focusQuiet?: boolean
+  /** Stable lesson/stage identity used to remember the editor scroll offset. */
+  scrollScope?: string
   onChange: (code: string) => void
   onLanguageChange: (language: CodeLanguage) => void
   onResetTemplate: () => void
@@ -32,9 +35,11 @@ interface GuidedCodeEditorProps {
 
 /** Dedicated code surface for the programming stage of guided learning. */
 export default function GuidedCodeEditor({
-  code, language, disabled, busy, submitted, focusQuiet = false, onChange, onLanguageChange, onResetTemplate, onSubmit,
+  code, language, disabled, busy, submitted, focusQuiet = false, scrollScope = 'default',
+  onChange, onLanguageChange, onResetTemplate, onSubmit,
 }: GuidedCodeEditorProps) {
   const theme = useAppStore(state => state.theme)
+  const attachScrollMemory = useMonacoScrollMemory(`guided:${scrollScope}:${language}`)
   const languageLabel = LANGUAGE_OPTIONS.find(option => option.value === language)?.label ?? language
   const lineCount = code.trim() ? code.split('\n').length : 1
   const templateOnly = isGuidedCodeTemplate(code)
@@ -71,6 +76,7 @@ export default function GuidedCodeEditor({
             language={MONACO_LANGUAGES[language]}
             value={code}
             onChange={value => onChange(value ?? '')}
+            onMount={editor => attachScrollMemory(editor as ScrollableMonacoEditor)}
             theme={theme === 'dark' ? 'algocoach-ink' : 'algocoach-paper'}
             options={{
               ariaLabel: '编程题代码编辑器',

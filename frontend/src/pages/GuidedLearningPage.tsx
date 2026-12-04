@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { nanoid } from 'nanoid'
 import { agentService, getAgentErrorAction, getAgentErrorMessage } from '@/services/agentService'
@@ -21,10 +21,12 @@ import {
   stageNeedsAnswer, validateGuidedOutline, type GuidedStage, type GuidedStageType,
 } from '@/services/guidedPlan'
 import { LANGUAGE_OPTIONS } from '@/services/languages'
+import { readCodeLanguagePreference, saveCodeLanguagePreference } from '@/services/codeLanguagePrefs'
 import { guidedCodeTemplate, isGuidedCodeTemplate } from '@/services/guidedCodeTemplates'
 import { optionLine, parseChoiceAnswer, parseChoices, visibleReply } from '@/services/guidedChoice'
 import { clearGuidedSession, readGuidedSession, saveGuidedSession, type GuidedChoiceQuestion } from '@/services/guidedSession'
 import { flushGuidedMasteryQueue, queueGuidedMastery, readGuidedMasteryQueue, type GuidedMasterySyncResult } from '@/services/guidedMastery'
+import { readProblemListScroll, saveProblemListScroll } from '@/services/problemListScroll'
 import { ArrowDown, ArrowRight, ArrowUp, BookOpen, Check, Circle, Code2, ExternalLink, MessageCircle, PanelLeft, PanelTop, Pencil, Plus, RotateCcw, Send, Sparkles, Trash2 } from 'lucide-react'
 
 type PlanSource = 'ai' | 'edited' | 'default'
@@ -103,12 +105,17 @@ export default function GuidedLearningPage() {
   const [stageStartedAt, setStageStartedAt] = useState(() => Date.now())
   const [masterySync, setMasterySync] = useState<'idle' | 'syncing' | GuidedMasterySyncResult>('idle')
   const [code, setCode] = useState('')
-  const [codeLang, setCodeLang] = useState<CodeLanguage>('python3')
+  const [codeLang, setCodeLang] = useState<CodeLanguage>(() => readCodeLanguagePreference('python3'))
   const [conversationId, setConversationId] = useState(() => nanoid())
   const controller = useRef<AbortController | null>(null)
   const cancelled = useRef(false)
   const bottomRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const outlineScrollRef = useRef<HTMLDivElement>(null)
+  const outlineScrollTimer = useRef<number | null>(null)
+  const pendingOutlineScrollRef = useRef<{ key: string; top: number } | null>(null)
+  const conversationScrollTimer = useRef<number | null>(null)
+  const pendingConversationScrollRef = useRef<{ key: string; top: number } | null>(null)
   const followReply = useRef(true)
   const currentStage = stages[stage]
   const isCodeStage = currentStage?.type === 'code'
@@ -140,6 +147,66 @@ export default function GuidedLearningPage() {
   useEffect(() => {
     if (isCodeStage) setLayout(current => current.rightOpen ? current : { ...current, rightOpen: true })
   }, [isCodeStage])
+
+  const flushOutlineScroll = useCallback(() => {
+    if (outlineScrollTimer.current !== null) {
+      window.clearTimeout(outlineScrollTimer.current)
+      outlineScrollTimer.current = null
+    }
+    const pending = pendingOutlineScrollRef.current
+    pendingOutlineScrollRef.current = null
+    if (pending) saveProblemListScroll(pending, 'outline')
+  }, [])
+
+  const handleOutlineScroll = () => {
+    const box = outlineScrollRef.current
+    if (!box) return
+    pendingOutlineScrollRef.current = { key: conversationId, top: box.scrollTop }
+    if (outlineScrollTimer.current === null) outlineScrollTimer.current = window.setTimeout(flushOutlineScroll, 200)
+  }
+
+  useEffect(() => {
+    const box = outlineScrollRef.current
+    if (!box || !leftOpen) return
+    flushOutlineScroll()
+    const memory = readProblemListScroll('outline')
+    box.scrollTop = memory?.key === conversationId ? memory.top : 0
+  }, [conversationId, leftOpen, flushOutlineScroll])
+
+  useEffect(() => () => flushOutlineScroll(), [flushOutlineScroll])
+
+  const flushConversationScroll = useCallback(() => {
+    if (conversationScrollTimer.current !== null) {
+      window.clearTimeout(conversationScrollTimer.current)
+      conversationScrollTimer.current = null
+    }
+    const pending = pendingConversationScrollRef.current
+    pendingConversationScrollRef.current = null
+    if (pending) saveProblemListScroll(pending, 'conversation')
+  }, [])
+
+  const handleConversationScroll = () => {
+    const box = scrollRef.current
+    if (!box) return
+    followReply.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80
+    pendingConversationScrollRef.current = { key: conversationId, top: box.scrollTop }
+    if (conversationScrollTimer.current === null) conversationScrollTimer.current = window.setTimeout(flushConversationScroll, 200)
+  }
+
+  useEffect(() => {
+    const box = scrollRef.current
+    if (!box) return
+    flushConversationScroll()
+    const memory = readProblemListScroll('conversation')
+    if (memory?.key !== conversationId) {
+      followReply.current = true
+      return
+    }
+    box.scrollTop = memory.top
+    followReply.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80
+  }, [conversationId, flushConversationScroll])
+
+  useEffect(() => () => flushConversationScroll(), [flushConversationScroll])
 
   useEffect(() => {
     const updateViewport = () => {
@@ -414,6 +481,7 @@ export default function GuidedLearningPage() {
   const changeCodeLanguage = (next: CodeLanguage) => {
     setCode(current => !current.trim() || isGuidedCodeTemplate(current) ? guidedCodeTemplate(next) : current)
     setCodeLang(next)
+    saveCodeLanguagePreference(next)
   }
 
   const submitCode = async () => {
@@ -454,7 +522,8 @@ export default function GuidedLearningPage() {
   const resetTopic = () => {
     setActiveTopic(''); setTopic(''); setMessages([]); setStages(DEFAULT_GUIDED_STAGES); setPlanSource('default')
     setStage(0); setAnswered(false); setQuestionId(null); setChoiceQuestions({}); setPicked(''); setFeedback('')
-    setConversationId(nanoid()); setError(''); setErrorAction(null); setCode(guidedCodeTemplate('python3')); setCodeLang('python3'); setNoteStatus(''); setDraft('')
+    const resetLang = readCodeLanguagePreference('python3')
+    setConversationId(nanoid()); setError(''); setErrorAction(null); setCode(guidedCodeTemplate(resetLang)); setCodeLang(resetLang); setNoteStatus(''); setDraft('')
     setEditingOutline(false); setOutlineDraft([]); setOutlineError(''); setEditedInstructionIds([])
     setStageStartedAt(Date.now()); setMasterySync('idle')
   }
@@ -579,7 +648,7 @@ export default function GuidedLearningPage() {
       </header>
       <div ref={workspaceRef} className="guided-workspace min-h-0 flex-1" style={{ '--guided-cols': guidedColumns } as CSSProperties}>
         {leftOpen && <aside className="relative flex min-h-[300px] min-w-0 flex-col rounded-card border border-border bg-surface p-4 min-[1360px]:min-h-0" aria-label="学习大纲">
-          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          <div ref={outlineScrollRef} onScroll={handleOutlineScroll} className="min-h-0 flex-1 overflow-y-auto pr-1">
           <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-text-primary"><Sparkles size={16} className="shrink-0 text-accent" /><span className="whitespace-nowrap">学习路径</span><div className="ml-auto flex items-center gap-1"><span className="whitespace-nowrap rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent">{editingOutline ? '编辑中' : planning ? '规划中' : activeTopic ? (planSource === 'ai' ? 'AI 规划' : planSource === 'edited' ? '已编辑' : '默认路径') : '待规划'}</span>{activeTopic && !editingOutline && <button type="button" disabled={busy || planning} aria-label="编辑学习大纲" title="编辑学习大纲" onClick={beginOutlineEdit} className="grid h-7 w-7 shrink-0 place-items-center rounded text-text-muted transition-colors hover:bg-surface-muted hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"><Pencil size={13} /></button>}</div></div>
           <p className="mt-1 text-xs leading-5 text-text-muted dark:text-text-dark-muted">{editingOutline ? '调整阶段名称、顺序或数量；最后必须是复盘，并至少保留一个编程阶段。' : planning ? 'AI 正在根据主题规划学习阶段…' : '由 AI 教练根据主题自动规划，理解概念、逐步练习，再回顾思路。'}</p>
           {editingOutline ? <div className="mt-3">
@@ -652,7 +721,7 @@ export default function GuidedLearningPage() {
             <div className="min-w-0"><h2 className="text-[13px] font-semibold text-text-primary">AI 教练</h2><p className="truncate text-meta text-text-muted">{planning ? '正在规划学习大纲…' : activeTopic ? `正在学习 · ${currentStage?.name ?? ''}` : '输入主题，开始学习'}</p></div>
             {busy && <div className="ml-auto flex items-center gap-3 text-xs text-text-muted"><span role="status">{planning ? '正在规划…' : '正在生成…'}</span><button type="button" onClick={() => { cancelled.current = true; controller.current?.abort() }} className="text-accent hover:underline">停止生成</button></div>}
           </div>
-          <div ref={scrollRef} onScroll={() => { const box = scrollRef.current; if (box) followReply.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80 }} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-6" aria-label="学习对话">
+          <div ref={scrollRef} onScroll={handleConversationScroll} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-6" aria-label="学习对话">
             {!messages.length && !planning && <div className="mx-auto flex h-full min-h-48 max-w-lg flex-col items-center justify-center text-center"><div className="flex h-11 w-11 items-center justify-center rounded-lg bg-accent-soft text-accent"><Sparkles size={20} /></div><h3 className="mt-4 text-[18px] font-semibold tracking-title text-text-primary">今天想学什么？</h3><p className="mt-2 text-body text-text-secondary">从一个知识点开始。AI 会先规划学习大纲，再带你完成概念讲解、选择题、问答题和编程练习。</p><div className="mt-5 flex flex-wrap justify-center gap-2" aria-label="学习主题建议">{['二分查找', '动态规划', '图的遍历'].map(suggestion => <button key={suggestion} type="button" onClick={() => setTopic(suggestion)} className="rounded-md border border-border px-3 py-1.5 text-meta text-text-secondary transition-colors hover:border-ink-450 hover:text-text-primary">{suggestion}</button>)}</div></div>}
             {messages.map(message => {
               const question = choiceQuestions[message.id]
@@ -711,6 +780,7 @@ export default function GuidedLearningPage() {
             : 'flex min-h-0 flex-1 flex-col overflow-hidden rounded-card border border-border bg-surface dark:border-border-dark dark:bg-surface-dark'}
             aria-label="编程题代码区">
             <GuidedLeetCodePanel
+              sessionId={conversationId}
               stageId={currentStage?.id ?? ''}
               topic={activeTopic}
               language={codeLang}
@@ -727,6 +797,7 @@ export default function GuidedLearningPage() {
               busy={busy}
               submitted={answered}
               focusQuiet={mode === 'FOCUS'}
+              scrollScope={`${conversationId}:${currentStage?.id ?? ''}`}
               onChange={setCode}
               onLanguageChange={changeCodeLanguage}
               onResetTemplate={() => setCode(guidedCodeTemplate(codeLang))}

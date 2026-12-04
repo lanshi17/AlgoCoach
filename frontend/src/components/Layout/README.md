@@ -167,7 +167,7 @@ No props. It expects to be rendered inside a router (currently `BrowserRouter` i
 
 Responsibilities:
 
-- Redirects `/` and unknown paths to `/home`.
+- `/` resumes the last visited page (`algocoach.lastRoute`, fallback `/home`); unknown paths redirect to `/home`. Every non-`/` route is recorded by `RememberLastRoute`.
 - Probes `GET /api/auth/status` with an 8s timeout; concurrent probes share one module-level promise.
 - Keeps all routes available in `offline` mode, with a retry banner.
 - Listens for `window` events:
@@ -606,7 +606,7 @@ export function MinimalRoutes() {
   return (
     <Suspense fallback={<div className="p-4 text-sm">正在打开页面…</div>}>
       <Routes>
-        <Route path="/" element={<Navigate to="/home" replace />} />
+        <Route path="/" element={<LastRouteRedirect />} />
         <Route path="/home" element={<LearningHomePage />} />
         <Route path="/learning/guided" element={<GuidedLearningPage />} />
         <Route path="/learning/lesson/:lessonId" element={<TeachingLessonPage />} />

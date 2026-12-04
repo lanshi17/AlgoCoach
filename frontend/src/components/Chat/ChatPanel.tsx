@@ -1,8 +1,9 @@
-import React, { useRef, useEffect, useState } from 'react'
+import React, { useCallback, useRef, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { ChevronDown, Lock, Send, Sparkles, Square } from 'lucide-react'
 import { useAppStore } from '@/stores/useAppStore'
+import { readProblemListScroll, saveProblemListScroll } from '@/services/problemListScroll'
 import ChatMessage from './ChatMessage'
 import AnimationCard from '../Animation/AnimationCard'
 import type { ChatMessage as Msg, TrainingPhase } from '@/types'
@@ -74,10 +75,31 @@ export default function ChatPanel() {
   const [animationId, setAnimationId] = useState<string | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const messagesRef = useRef<HTMLDivElement>(null)
-  const followReplyRef = useRef(true)
+  const [initialScrollMemory] = useState(() => readProblemListScroll('chat'))
+  const followReplyRef = useRef(!(initialScrollMemory?.key === inputKey && messages.length > 0))
+  const pendingChatScrollRef = useRef<{ key: string; top: number } | null>(null)
+  const chatScrollTimer = useRef<number | null>(null)
   const chatRequestRef = useRef<AbortController | null>(null)
   const contextVersionRef = useRef(0)
   const animation = usePollAnimation(animationId)
+
+  const flushChatScroll = useCallback(() => {
+    if (chatScrollTimer.current !== null) {
+      window.clearTimeout(chatScrollTimer.current)
+      chatScrollTimer.current = null
+    }
+    const pending = pendingChatScrollRef.current
+    pendingChatScrollRef.current = null
+    if (pending) saveProblemListScroll(pending, 'chat')
+  }, [])
+
+  const handleMessagesScroll = () => {
+    const container = messagesRef.current
+    if (!container) return
+    followReplyRef.current = container.scrollHeight - container.scrollTop - container.clientHeight < 80
+    pendingChatScrollRef.current = { key: inputKey, top: container.scrollTop }
+    if (chatScrollTimer.current === null) chatScrollTimer.current = window.setTimeout(flushChatScroll, 200)
+  }
 
   const isFocus = mode === 'FOCUS'
 
@@ -117,6 +139,21 @@ export default function ChatPanel() {
     const lastAnimationId = [...messages].reverse().find(message => message.animationId)?.animationId ?? null
     setAnimationId(lastAnimationId)
   }, [messages])
+
+  useEffect(() => {
+    const container = messagesRef.current
+    if (!container) return
+    flushChatScroll()
+    const memory = readProblemListScroll('chat')
+    if (memory?.key !== inputKey) {
+      followReplyRef.current = true
+      return
+    }
+    container.scrollTop = memory.top
+    followReplyRef.current = container.scrollHeight - container.scrollTop - container.clientHeight < 80
+  }, [inputKey, flushChatScroll])
+
+  useEffect(() => () => flushChatScroll(), [flushChatScroll])
 
   const requestReply = async (userMsg: Msg, isRetry = false) => {
     if (isFocus || loading) return
@@ -255,10 +292,7 @@ export default function ChatPanel() {
       </div>
 
       {/* Messages */}
-      <div ref={messagesRef} onScroll={() => {
-        const container = messagesRef.current
-        if (container) followReplyRef.current = container.scrollHeight - container.scrollTop - container.clientHeight < 80
-      }} className="min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-3">
+      <div ref={messagesRef} onScroll={handleMessagesScroll} className="min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-3">
         {!isFocus && messages.length === 0 && !loading && !animation && (
           <div className="mx-1 my-8 border-y border-border py-6 dark:border-border-dark">
             <h2 className="text-[15px] font-semibold tracking-title text-text-primary">

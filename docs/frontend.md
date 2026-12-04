@@ -19,7 +19,7 @@
 - 不直接调用 LeetCode GraphQL（由 Java 网关代理）
 - 不直接调用 Claude API（由 Python agent 服务代理）
 - 不在 FOCUS 模式下显示任何 AI 相关 UI（包括补全、提示、chat 输入框）
-- 代码草稿和当前题目保存在本机 localStorage，并按 workspace key 隔离，以便重新打开应用后继续练习；后端 episodic 只保存判题状态、题目标签与用时，不保存源码，并随当前 workspace 归属
+- 代码草稿和当前题目保存在本机 localStorage，并按 workspace key 隔离，以便重新打开应用后继续练习；代码编辑器的纵向滚动位置按「文档（题目或课程阶段）+ 语言」保存在 `workspaceStorageKey('algocoach.editorScroll')`（最多 30 个文档），切换文档或重新打开时恢复；后端 episodic 只保存判题状态、题目标签与用时，不保存源码，并随当前 workspace 归属
 - 不在前端存储任何 Cookie 明文（Cookie 只存在 Java 网关的 SQLite）
 
 ---
@@ -161,7 +161,7 @@ frontend/
 **网关状态与路由**：
 - `/api/auth/status` 未决、失败或就绪时，Shell、侧栏、路由和移动导航都保持同一棵树；检查中显示非阻塞状态条，失联时保留「重新连接」。状态切换不卸载课程页或清空正在填写的预测。
 - 题库/判题失败只在题目面板内说明；`/api/auth/status`、Cookie 失效提示与 FOCUS/计时行为不变。
-- 路由：`/home` 学习首页、`/learning/guided` 旧引导、`/learning/lesson/:lessonId` 内置课程、`/learning/dashboard` 学习记录、`/workspace` 编码工作区；根路径与通配符继续落到 `/home`。
+- 路由：`/home` 学习首页、`/learning/guided` 旧引导、`/learning/lesson/:lessonId` 内置课程、`/learning/dashboard` 学习记录、`/workspace` 编码工作区；根路径恢复上次访问的页面（无记录时落到 `/home`），通配符仍落到 `/home`。
 
 **已实现**：
 - `<React.Suspense>` 包裹 Monaco 编辑器，实现懒加载
@@ -186,7 +186,7 @@ frontend/
 
 **已实现**：
 - 六个目标路径：`/home`、`/workspace`、`/progress`、`/knowledge`、`/notebook`、`/settings`；`NavLink` 负责切换和当前项高亮，移动端标签栏同步使用「学习」文案。
-- `/` 与未知路径默认重定向至 `/home`（学习首页）。
+- `/` 恢复上次访问的页面（`workspaceStorageKey('algocoach.lastRoute')`，无记录或非法值回落 `/home`）；未知路径仍重定向至 `/home`。
 - `/progress` 使用 Agent 本地 profile 数据，`/knowledge/graph` 使用 profile 与掌握路径数据；`/settings` 提供偏好设置，`/settings/platforms` 是 LeetCode / AcWing / 杭电 HDU 三平台登录态的统一入口。
 - `/knowledge/library` 提供用户知识库管理：选择本地 ONNX 或 OpenAI-compatible embedding、上传 TXT/Markdown/JSON/CSV/HTML/PDF/DOCX/ZIP、重建索引和删除源文件。
 - 仅完整桌面版会显示「安装知识库组件」入口；首次安装需联网，完成后重启启用。等待安装期间保留个性化记忆面板，不发起知识库索引请求；普通网页部署继续使用后端现有知识库。
@@ -199,7 +199,7 @@ frontend/
 **Props**：无
 
 **内部逻辑**：
-- 语言选择器 `select`，值 `rust` / `cpp` / `python3` / `typescript` / `golang` / `java`，写入 store 的 `lang`
+- 语言选择器 `select`，值 `rust` / `cpp` / `python3` / `typescript` / `golang` / `java`，写入 store 的 `lang`，并保存到共享偏好 `algocoach.language`（工作区顶栏与引导式代码区共用）
 - LeetCode 的 `onRun` 调用 `leetcodeService.runTests()`；两道内置题选择 Python 时可在本机运行，样例有预期结果，自定义输入只显示返回值。运行结果或失败信息显示在测试区。
 - `onSubmit` 调用 `leetcodeService.submit()`，提交累计 FOCUS 用时；返回终态后保存结果并切换 REVIEW。
 - `mode === 'FOCUS'` 时 mode 徽章显示红色 `Lock` 图标
@@ -264,7 +264,7 @@ frontend/
 - `loading` 时发送按钮变为停止按钮（`aria-label="停止生成"`），点击会 abort 当前请求、清空 thinking 与流式文本、追加“已停止生成。”系统消息并立即恢复输入状态；abort 不计为错误，不出现重试入口，Agent 侧 turn 仍可按 turn id replay。停止只结束本客户端的流，不发送服务端取消协议。
 - `activeAnimation` 存在时在消息流末尾渲染 `<AnimationCard>`
 
-**当前行为**：对话按题目保存在进程内 Zustand 状态，切换题目后可返回原对话；刷新页面会清空，避免把用户代码写入浏览器存储。Submit 结束后发送判题摘要和当前代码的临时上下文启动赛后复盘；代码不写入 ReMe 长期记忆。动画生成期间加入 system 状态消息。聊天文本和可用的 thinking block 通过 SSE 流式到达。
+**当前行为**：对话按题目保存在进程内 Zustand 状态，切换题目后可返回原对话；刷新页面会清空，避免把用户代码写入浏览器存储。消息区滚动位置按对话键（`平台:题号` 或 `__global__`）保存在 `workspaceStorageKey('algocoach.chatScroll')`，只存偏移量、不存消息内容：滚动停止 200ms 后写入、卸载补写，重新挂载同一对话时恢复；恢复位置不在底部时暂停「跟随最新回复」，用户滚回底部后恢复跟随。Submit 结束后发送判题摘要和当前代码的临时上下文启动赛后复盘；代码不写入 ReMe 长期记忆。动画生成期间加入 system 状态消息。聊天文本和可用的 thinking block 通过 SSE 流式到达。
 
 ### 3.6 ChatMessage.tsx
 
@@ -330,7 +330,8 @@ frontend/
 - `layout`：大纲/代码栏宽度、折叠状态、代码浮窗位置，写入 `workspaceStorageKey('algocoach.guidedLayout')`（版本信封 + 120ms 防抖 + 跨标签页同步）
 - 学习会话快照：主题、大纲、当前阶段、消息、选择题作答、代码与语言写入 `workspaceStorageKey('algocoach.guidedLearning')` 的 localStorage（版本信封）；旧版 sessionStorage 数据在首次读取时自动迁移，重置主题时清除。快照只在本机浏览器，不写入 Agent 记忆或工作区导出。
 - 大纲编辑：点击学习路径旁的铅笔进入编辑态，可改名、改类型、编辑教练指令、上下移动、删除和添加阶段；保存前校验名称非空且唯一、教练指令非空且不超过 600 字、最多 8 个、最后一个必须是复盘、至少保留一个编程阶段。修改类型时，未在本轮编辑过指令的阶段会换成新类型的默认指令；当前阶段的类型或指令改变会清空已判定的作答并显示「重新出题」。保存后标记为 `edited` 并随快照持久化；当前阶段按 id 保留，当前阶段不允许删除。
-- 大纲栏在桌面端独立滚动，保存/取消固定在栏底；长大纲或展开多条教练指令时不会把操作按钮推出视口。
+- 大纲栏在桌面端独立滚动，保存/取消固定在栏底；长大纲或展开多条教练指令时不会把操作按钮推出视口。滚动位置按课程会话保存在 `workspaceStorageKey('algocoach.guidedOutlineScroll')`（200ms 防抖 + 卸载补写），重新打开同一课程或重新展开大纲时恢复；「新主题」生成新会话后从顶部开始。
+- 中间对话区的滚动位置按课程会话保存在 `workspaceStorageKey('algocoach.guidedConversationScroll')`（200ms 防抖 + 卸载补写）；恢复位置不在底部时暂停「跟随最新回复」，用户滚回底部后恢复跟随，切换或新建主题后从底部开始。
 - 掌握度同步：选择题按 `[[答案:X]]` 确定性判分通过、简答/编程阶段被教练评价通过时，把主题、阶段 id、语言和阶段用时以 `GUIDED_ACCEPTED` 排入 workspace 队列并 POST `/api/agent/memory/record`。`client_id` 由 workspace、`conversationId` 和阶段 id 组成，刷新或重复通过幂等；离线保留队列，下次打开页面重试。大纲栏显示「正在同步 / 已同步 / 等待同步」，只发送主题与元数据，不发送对话或代码。恢复大纲时保留阶段 id，避免幂等键因重新归一化而变化。
 
 **关键逻辑**：
@@ -339,7 +340,7 @@ frontend/
 - 每个阶段只发一次进入指令；作答通过 `[[评价:通过]]` / `[[评价:再练]]` / `[[评价:未评分]]` 判定，未通过时「下一步」保持禁用
 - 阶段类型决定代码区、选择题卡与提交控制；当前阶段缺少可用题目时统一显示「重新出题」，由学习者显式触发新的模型请求
 - 编程阶段显示右侧代码区（`lg` 以下为堆叠），隐藏/浮动态与宽度均可调整；切换语言时，只有初始模板会被替换，用户代码保持不变
-- 代码区顶部的「LeetCode 实战」可选绑定真实题目：展开后按当前主题加载 LeetCode 题库，选中题目会读取官方语言模板并载入代码区（已有自定义代码先确认）；「运行样例」和「提交 LeetCode」通过 Gateway 的 `/api/run`、`/api/submit` 使用本机 Cookie，AC 会把当前阶段标记通过并同步 guided mastery。它不读取前端 Cookie，也不会在页面加载时自动请求；没有 Cookie 或网络失败时显示设置入口。未绑定题目时仍可使用原有「提交代码」让教练评估。
+- 代码区顶部的「LeetCode 实战」可选绑定真实题目：展开后按当前主题加载 LeetCode 题库，选中题目会读取官方语言模板并载入代码区（已有自定义代码先确认）；「运行样例」和「提交 LeetCode」通过 Gateway 的 `/api/run`、`/api/submit` 使用本机 Cookie，AC 会把当前阶段标记通过并同步 guided mastery。它不读取前端 Cookie；展开状态保存在 `workspaceStorageKey('algocoach.guidedPracticeOpen')`，上次离开时是展开的，下次进入代码阶段就自动展开并请求题库，收起或成功绑定题目后保存为收起；没有 Cookie 或网络失败时显示设置入口。已绑定的题目按「课程会话 + 阶段」保存在 `workspaceStorageKey('algocoach.guidedPracticeBinding')`（最多 12 条，只存题名、模板与样例，丢掉题面正文），重新进入同一阶段时恢复绑定：默认模板会换成该题的模板，自定义代码不动；重新出题或换会话后不继承。未绑定题目时仍可使用原有「提交代码」让教练评估。题名筛选框与选题面板共用 `algocoach.problemSearchHistory`：回车或失焦记录，面板内显示「最近筛选」标签，点击回填并可清空。题目列表是 `role="listbox"` 的限高滚动列表（选项为 `role="option"` 按钮，上下方向键移动焦点），滚动位置按「主题 + 筛选词」保存到 `workspaceStorageKey('algocoach.guidedProblemListScroll')`：同一身份重新展开时恢复，换主题或筛选词回到顶部。下面 Monaco 代码区的滚动位置另按「课程会话 + 阶段 + 语言」记忆。
 - 错误回复通过 `getAgentErrorAction()` 显示跳转设置页的修复入口
 
 **FOCUS 语义**：教练静默，代码编辑器保持可编辑（本地写代码不是 AI 能力），但「提交代码」禁用并在状态栏提示「专注模式 · 教练静默」；结束专注后可继续提交评估。
@@ -347,6 +348,8 @@ frontend/
 ### 3.11 GuidedCodeEditor.tsx
 
 **职责**：引导式编程阶段的 Monaco 代码区、语言切换、模板恢复与提交。
+
+语言初始值读取共享偏好 `algocoach.language`（缺省 Python 3），用户切换后写回；「重新选择主题」重置代码时沿用该偏好，不再强制回 Python 3。
 
 **Props**：
 ```typescript
@@ -510,7 +513,7 @@ interface AppState {
 
 // AppShell.tsx 中的 AppRoutes 函数
 <Routes>
-  <Route path="/" element={<Navigate to="/home" replace />} />
+  <Route path="/" element={<LastRouteRedirect />} />
   <Route path="/home" element={<LearningHomePage />} />
   <Route path="/learning/guided" element={<GuidedLearningPage />} />
   <Route path="/learning/lesson/:lessonId" element={<TeachingLessonPage />} />
@@ -552,6 +555,10 @@ interface AppState {
 **当前实现**：
 - 题目列表内嵌于工作区 ProblemPanel，首屏加载第一页题目；选择后拉取详情并填入当前工作区。刷新页面恢复的题目会先显示 sessionStorage 缓存，同时后台确认最新题面；更新只替换题目数据，不重置代码草稿、聊天、专注计时或当前模式。后台请求失败时保留缓存并显示重试入口，切题后迟到的旧响应会丢弃。
 - 当前网关题库每页固定 50 条，尚无标签目录或关键词搜索端点；前端没有引入额外分页/缓存依赖。
+- 题目列表的滚动位置按列表身份（平台/页码/难度/专项/已 AC/关键词）保存在 `workspaceStorageKey('algocoach.problemListScroll')`：滚动停止约 200ms 后写入，面板卸载时补写；同身份重新打开时恢复，切换页码或筛选后回到顶部。
+- 题目描述面板的滚动位置按题目（`平台:题号`）保存在 `workspaceStorageKey('algocoach.problemStatementScroll')`：同样 200ms 防抖 + 卸载补写，重新打开同一题时恢复，切换题目或返回选题面板后再打开另一题从顶部开始。
+- 题目关键词保存在 `workspaceStorageKey('algocoach.problemSearchHistory')`：输入框回车或失焦时去重置顶，最多保留 8 条，选题面板显示“最近搜索”标签，点击回填并重新过滤；可一键清空。
+- 题库平台、难度、专项、页码与“显示已 AC 题”保存在 `workspaceStorageKey('algocoach.problemPickerPrefs')`，重新打开选题面板时恢复；读取时按当前平台校验（难度仅对 LeetCode 生效，其他平台或未知专项回退为全部题库，页码必须是 ≥1 的整数否则回退第 1 页），损坏数据回退默认值。切换平台或改筛选时页码回到第 1 页并同步写回。
 
 ### 6.2 Workspace（工作区主视图）
 

@@ -1,10 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ExternalLink, Play, Send, Trophy } from 'lucide-react'
 import { describeRunResult } from '@/services/guidedLeetCode'
+import { clearProblemSearchHistory, readProblemSearchHistory, rememberProblemSearch } from '@/services/problemSearchHistory'
+import { readProblemListScroll, saveProblemListScroll } from '@/services/problemListScroll'
+import { readGuidedPracticeOpen, saveGuidedPracticeOpen } from '@/services/guidedPracticePrefs'
 import { useGuidedProblemBinding, useGuidedProblemList, useLeetCodeAttempt, type LeetCodeAttemptState } from '@/hooks/useGuidedLeetCode'
 import type { CodeLanguage, Problem } from '@/types'
 
 interface GuidedLeetCodePanelProps {
+  sessionId: string
   stageId: string
   topic: string
   language: CodeLanguage
@@ -21,11 +25,12 @@ interface GuidedLeetCodePanelProps {
  * A LeetCode AC can pass the stage as deterministic judge evidence.
  */
 export default function GuidedLeetCodePanel({
-  stageId, topic, language, code, startedAt, disabled = false, onReplaceCode, onAccepted,
+  sessionId, stageId, topic, language, code, startedAt, disabled = false, onReplaceCode, onAccepted,
 }: GuidedLeetCodePanelProps) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(readGuidedPracticeOpen)
+  useEffect(() => { saveGuidedPracticeOpen(open) }, [open])
   const list = useGuidedProblemList(topic, open)
-  const binding = useGuidedProblemBinding({ stageId, language, code, disabled, onReplaceCode })
+  const binding = useGuidedProblemBinding({ sessionId, stageId, language, code, disabled, onReplaceCode })
   const attempt = useLeetCodeAttempt({
     problem: binding.selected,
     code,
@@ -45,6 +50,7 @@ export default function GuidedLeetCodePanel({
       <PanelHeader open={open} onToggle={() => setOpen(value => !value)} selected={binding.selected} />
       {open && (
         <ProblemPicker
+          topic={topic}
           problems={list.problems}
           visibleProblems={list.visibleProblems}
           filter={list.filter}
@@ -105,6 +111,7 @@ function PanelHeader({ open, selected, onToggle }: PanelHeaderProps) {
 }
 
 interface ProblemPickerProps {
+  topic: string
   problems: Problem[]
   visibleProblems: Problem[]
   filter: string
@@ -119,11 +126,67 @@ interface ProblemPickerProps {
 }
 
 function ProblemPicker(input: ProblemPickerProps) {
-  const { problems, visibleProblems, filter, onFilter, loading, error, selecting, selected, disabled, onRefresh, onSelect } = input
+  const { topic, problems, visibleProblems, filter, onFilter, loading, error, selecting, selected, disabled, onRefresh, onSelect } = input
+  const [history, setHistory] = useState(readProblemSearchHistory)
+  const listRef = useRef<HTMLDivElement>(null)
+  const scrollSaveTimer = useRef<number | null>(null)
+  const pendingScrollRef = useRef<{ key: string; top: number } | null>(null)
+  const listScrollKey = useMemo(() => JSON.stringify(['guided', topic, filter.trim()]), [topic, filter])
+
+  const rememberFilter = () => {
+    const term = filter.trim()
+    if (term && term !== history[0]) setHistory(rememberProblemSearch(term))
+  }
+  const applyHistory = (term: string) => {
+    onFilter(term)
+    setHistory(rememberProblemSearch(term))
+  }
+
+  const handleListScroll = () => {
+    const list = listRef.current
+    if (!list) return
+    pendingScrollRef.current = { key: listScrollKey, top: list.scrollTop }
+    if (scrollSaveTimer.current !== null) return
+    scrollSaveTimer.current = window.setTimeout(() => {
+      scrollSaveTimer.current = null
+      if (pendingScrollRef.current) saveProblemListScroll(pendingScrollRef.current, 'guided')
+    }, 200)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (scrollSaveTimer.current !== null) {
+        window.clearTimeout(scrollSaveTimer.current)
+        scrollSaveTimer.current = null
+      }
+      if (pendingScrollRef.current) saveProblemListScroll(pendingScrollRef.current, 'guided')
+    }
+  }, [])
+
+  useEffect(() => {
+    const list = listRef.current
+    if (!list || loading) return
+    const memory = readProblemListScroll('guided')
+    list.scrollTop = memory?.key === listScrollKey ? memory.top : 0
+  }, [listScrollKey, loading, problems])
+
+  const moveListFocus = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    event.preventDefault()
+    const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)'))
+    const current = options.indexOf(document.activeElement as HTMLButtonElement)
+    const next = event.key === 'ArrowDown'
+      ? Math.min(options.length - 1, current + 1)
+      : Math.max(0, current - 1)
+    options[next]?.focus()
+  }
+
   return (
     <div className="mt-2 space-y-2" aria-label="LeetCode 题目选择">
       <div className="flex flex-wrap items-center gap-2">
         <input aria-label="筛选 LeetCode 题目" value={filter} onChange={event => onFilter(event.target.value)}
+          onKeyDown={event => { if (event.key === 'Enter') rememberFilter() }}
+          onBlur={rememberFilter}
           placeholder="按题名筛选已加载题目"
           className="h-8 min-w-0 flex-1 rounded border px-2 outline-none"
           style={{ borderColor: 'var(--code-rule)', background: 'var(--code-panel)' }} />
@@ -132,6 +195,20 @@ function ProblemPicker(input: ProblemPickerProps) {
           {loading ? '加载中…' : '刷新题库'}
         </button>
       </div>
+      {history.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="最近筛选">
+          {history.map(term => (
+            <button key={term} type="button" onClick={() => applyHistory(term)}
+              className="max-w-full truncate rounded-full border px-2 py-0.5 text-[10px] hover:underline"
+              style={{ borderColor: 'var(--code-rule)', color: 'var(--code-muted)' }}>
+              {term}
+            </button>
+          ))}
+          <button type="button" aria-label="清空筛选记录"
+            onClick={() => { clearProblemSearchHistory(); setHistory([]) }}
+            className="text-[10px] hover:underline" style={{ color: 'var(--code-muted)' }}>清空</button>
+        </div>
+      )}
       {error && (
         <p role="alert" className="text-[11px]" style={{ color: 'rgb(var(--danger-rgb))' }}>
           {error} <a href="/settings/platforms" className="underline">去配置</a>
@@ -139,18 +216,24 @@ function ProblemPicker(input: ProblemPickerProps) {
       )}
       {!error && !loading && problems.length === 0 && <p style={{ color: 'var(--code-muted)' }}>没有加载到题目。</p>}
       {problems.length > 0 && (
-        <select aria-label="选择 LeetCode 题目" value={selected?.platformId ?? ''}
-          disabled={disabled || selecting || loading}
-          onChange={event => onSelect(event.target.value)}
-          className="h-8 w-full rounded border px-2 outline-none disabled:opacity-50"
-          style={{ borderColor: 'var(--code-rule)', background: 'var(--code-panel)', color: 'var(--code-ink)' }}>
-          <option value="">{selecting ? '正在读取题目…' : '选择一道题以载入模板'}</option>
-          {visibleProblems.map(problem => (
-            <option key={problem.platformId} value={problem.platformId}>
-              {problem.titleCn ?? problem.title} · {problem.difficulty}
-            </option>
-          ))}
-        </select>
+        <>
+          <p className="text-[11px]" style={{ color: 'var(--code-muted)' }}>
+            {selecting ? '正在读取题目…' : '选择一道题以载入模板'}
+          </p>
+          <div ref={listRef} role="listbox" aria-label="选择 LeetCode 题目" aria-busy={loading}
+            onScroll={handleListScroll} onKeyDown={moveListFocus}
+            className="code-problem-list">
+            {visibleProblems.map(problem => (
+              <button key={problem.platformId} type="button" role="option"
+                aria-selected={selected?.platformId === problem.platformId}
+                disabled={disabled || selecting || loading}
+                onClick={() => onSelect(problem.platformId)}
+                className="code-problem-option">
+                {problem.titleCn ?? problem.title} · {problem.difficulty}
+              </button>
+            ))}
+          </div>
+        </>
       )}
       {visibleProblems.length === 0 && problems.length > 0 && <p style={{ color: 'var(--code-muted)' }}>没有匹配的题目。</p>}
     </div>

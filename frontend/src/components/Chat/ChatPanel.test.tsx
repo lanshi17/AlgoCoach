@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { agentService } from '@/services/agentService'
 import { useAppStore } from '@/stores/useAppStore'
 import { queueCapabilityHandoff } from '@/services/deepTutorCapabilities'
+import { readProblemListScroll } from '@/services/problemListScroll'
 import type { ChatMessage as Msg, Problem } from '@/types'
 import ChatPanel, { toRemainingSeconds } from './ChatPanel'
 
@@ -436,4 +437,39 @@ describe('chat when changing training context', () => {
     expect(chat).toHaveBeenCalledWith('带我走下一步', expect.objectContaining({ capability: 'mastery_path' }), expect.any(Object), expect.any(AbortSignal))
     expect(sessionStorage.getItem('algocoach.capabilityHandoff')).toBeNull()
   })
+})
+
+it('restores the message scroll position for the same problem', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  Element.prototype.scrollIntoView = vi.fn()
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  useAppStore.getState().setActiveProblem(problem)
+  act(() => useAppStore.getState().addMessage({ id: 'm1', role: 'user', content: '你好', timestamp: 'now' }))
+
+  const mount = () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const mountedRoot = createRoot(container)
+    act(() => renderChatPanel(mountedRoot))
+    return { container, mountedRoot }
+  }
+
+  const first = mount()
+  const messages = first.container.querySelector<HTMLDivElement>('div.overflow-y-auto')!
+  act(() => {
+    messages.scrollTop = 150
+    messages.dispatchEvent(new Event('scroll', { bubbles: true }))
+  })
+  act(() => first.mountedRoot.unmount())
+  first.container.remove()
+  expect(readProblemListScroll('chat')?.top).toBe(150)
+
+  vi.mocked(Element.prototype.scrollIntoView).mockClear()
+  const second = mount()
+  expect(second.container.querySelector<HTMLDivElement>('div.overflow-y-auto')!.scrollTop).toBe(150)
+  expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+  act(() => second.mountedRoot.unmount())
+  second.container.remove()
+  vi.unstubAllGlobals()
+  window.localStorage.clear()
 })

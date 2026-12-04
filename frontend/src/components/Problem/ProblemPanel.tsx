@@ -8,13 +8,14 @@ import { acwingService } from '@/services/acwingService'
 import { hduService } from '@/services/hduService'
 import { ACWING_TOPICS, findAcWingTopic, TRAINING_TOPICS, findTrainingTopic } from '@/services/trainingTopics'
 import { isLocalPracticeProblem, LOCAL_PRACTICE_PROBLEMS } from '@/services/localPractice'
+import { readProblemPickerPrefs, saveProblemPickerPrefs, type PickerDifficulty, type PickerPlatform } from '@/services/problemPickerPrefs'
+import { clearProblemSearchHistory, readProblemSearchHistory, rememberProblemSearch } from '@/services/problemSearchHistory'
+import { readProblemListScroll, saveProblemListScroll } from '@/services/problemListScroll'
 import { queueCapabilityHandoff, requestOpenCoach } from '@/services/deepTutorCapabilities'
 import type { Problem } from '@/types'
 import DOMPurify from 'dompurify'
 import renderMathInElement from 'katex/contrib/auto-render'
 import 'katex/dist/katex.min.css'
-
-type PickerPlatform = 'LEETCODE' | 'ACWING' | 'HDU'
 
 const PLATFORM_LABELS: Record<PickerPlatform, string> = {
   LEETCODE: 'LeetCode',
@@ -35,24 +36,31 @@ export default function ProblemPanel() {
     refreshActiveProblem: state.refreshActiveProblem,
     setChatDraft: state.setChatDraft,
   })))
+  const initialPrefs = useMemo(readProblemPickerPrefs, [])
   const [problems, setProblems] = useState<Problem[]>([])
   const [loadingList, setLoadingList] = useState(false)
   const [loadingSlug, setLoadingSlug] = useState<string | null>(null)
   const [restoredStatementStatus, setRestoredStatementStatus] = useState<'idle' | 'refreshing' | 'offline'>('idle')
   const [error, setError] = useState('')
   const [showPicker, setShowPicker] = useState(!activeProblem)
-  const [platform, setPlatform] = useState<PickerPlatform>('LEETCODE')
-  const [page, setPage] = useState(1)
+  const [platform, setPlatform] = useState<PickerPlatform>(initialPrefs.platform)
+  const [page, setPage] = useState(initialPrefs.page)
   const [pageSize, setPageSize] = useState(50)
   const [total, setTotal] = useState(0)
-  const [difficulty, setDifficulty] = useState('')
-  const [topic, setTopic] = useState('')
+  const [difficulty, setDifficulty] = useState(initialPrefs.difficulty)
+  const [topic, setTopic] = useState(initialPrefs.topic)
   const [search, setSearch] = useState('')
-  const [showAccepted, setShowAccepted] = useState(false)
+  const [searchHistory, setSearchHistory] = useState(readProblemSearchHistory)
+  const [showAccepted, setShowAccepted] = useState(initialPrefs.showAccepted)
   const selectedTopic = useMemo(() => findTrainingTopic(topic), [topic])
   const selectedAcWingTopic = useMemo(() => findAcWingTopic(topic), [topic])
   const topicSlugs = useMemo(() => selectedTopic?.slugs ?? [], [selectedTopic])
   const requestSeq = useRef(0)
+  const listRef = useRef<HTMLDivElement>(null)
+  const scrollSaveTimer = useRef<number | null>(null)
+  const pendingScrollRef = useRef<{ key: string; top: number } | null>(null)
+  const statementScrollTimer = useRef<number | null>(null)
+  const pendingStatementScrollRef = useRef<{ key: string; top: number } | null>(null)
   const problemListRequestRef = useRef<{ key: string; promise: Promise<void> } | null>(null)
   const detailSeq = useRef(0)
   const activeProblemRef = useRef(activeProblem)
@@ -167,6 +175,60 @@ export default function ProblemPanel() {
   }, [refreshActiveProblem])
 
   useEffect(() => {
+    saveProblemPickerPrefs({ platform, difficulty, topic, showAccepted, page })
+  }, [platform, difficulty, topic, showAccepted, page])
+
+  const rememberSearch = () => {
+    const term = search.trim()
+    if (term && term !== searchHistory[0]) setSearchHistory(rememberProblemSearch(term))
+  }
+
+  const flushStatementScroll = useCallback(() => {
+    if (statementScrollTimer.current !== null) {
+      window.clearTimeout(statementScrollTimer.current)
+      statementScrollTimer.current = null
+    }
+    const pending = pendingStatementScrollRef.current
+    pendingStatementScrollRef.current = null
+    if (pending) saveProblemListScroll(pending, 'statement')
+  }, [])
+
+  const applySearchHistory = (term: string) => {
+    setSearch(term)
+    setSearchHistory(rememberProblemSearch(term))
+  }
+
+  const listScrollKey = useMemo(() => JSON.stringify([
+    platform,
+    page,
+    difficulty,
+    platform === 'ACWING' ? selectedAcWingTopic?.tag ?? '' : topicSlugs,
+    showAccepted,
+    search.trim(),
+  ]), [platform, page, difficulty, selectedAcWingTopic, topicSlugs, showAccepted, search])
+
+  const handleListScroll = () => {
+    const list = listRef.current
+    if (!list) return
+    pendingScrollRef.current = { key: listScrollKey, top: list.scrollTop }
+    if (scrollSaveTimer.current !== null) return
+    scrollSaveTimer.current = window.setTimeout(() => {
+      scrollSaveTimer.current = null
+      if (pendingScrollRef.current) saveProblemListScroll(pendingScrollRef.current)
+    }, 200)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (scrollSaveTimer.current !== null) {
+        window.clearTimeout(scrollSaveTimer.current)
+        scrollSaveTimer.current = null
+      }
+      if (pendingScrollRef.current) saveProblemListScroll(pendingScrollRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
     // The detail view already has the selected problem. Avoid an unrelated
     // list request (and its auth error) until the user explicitly opens the
     // picker.
@@ -174,6 +236,35 @@ export default function ProblemPanel() {
     const acWingTag = platform === 'ACWING' ? selectedAcWingTopic?.tag ?? '' : ''
     void loadProblems(platform, page, difficulty, topicSlugs, acWingTag)
   }, [showPicker, loadProblems, platform, page, difficulty, topicSlugs, selectedAcWingTopic])
+
+  useEffect(() => {
+    const list = listRef.current
+    if (!list || loadingList) return
+    const memory = readProblemListScroll()
+    list.scrollTop = memory?.key === listScrollKey ? memory.top : 0
+  }, [listScrollKey, loadingList, problems])
+
+  const statementScrollKey = activeProblem
+    ? `${activeProblem.platform}:${activeProblem.platformId}`
+    : ''
+
+  const handleStatementScroll = () => {
+    const statement = statementRef.current
+    if (!statement || !statementScrollKey) return
+    pendingStatementScrollRef.current = { key: statementScrollKey, top: statement.scrollTop }
+    if (statementScrollTimer.current !== null) return
+    statementScrollTimer.current = window.setTimeout(flushStatementScroll, 200)
+  }
+
+  useEffect(() => {
+    const statement = statementRef.current
+    if (!statement || showPicker || !statementScrollKey) return
+    flushStatementScroll()
+    const memory = readProblemListScroll('statement')
+    statement.scrollTop = memory?.key === statementScrollKey ? memory.top : 0
+  }, [statementScrollKey, showPicker, flushStatementScroll])
+
+  useEffect(() => () => flushStatementScroll(), [flushStatementScroll])
 
   useEffect(() => {
     return () => {
@@ -270,7 +361,7 @@ export default function ProblemPanel() {
                 <option value="HDU">杭电 HDU</option>
               </select>
               {platform === 'LEETCODE' && (
-                <select aria-label="按难度筛选" value={difficulty} onChange={event => { setPage(1); setDifficulty(event.target.value) }}
+                <select aria-label="按难度筛选" value={difficulty} onChange={event => { setPage(1); setDifficulty(event.target.value as PickerDifficulty) }}
                   className="rounded-[10px] border border-line-300 bg-surface px-2 py-1.5 text-xs outline-none dark:border-border-dark dark:bg-surface-dark-soft">
                   <option value="">全部难度</option><option value="EASY">简单</option><option value="MEDIUM">中等</option><option value="HARD">困难</option>
                 </select>
@@ -293,8 +384,23 @@ export default function ProblemPanel() {
               </select>
             )}
             <input value={search} onChange={event => setSearch(event.target.value)}
+              onKeyDown={event => { if (event.key === 'Enter') rememberSearch() }}
+              onBlur={rememberSearch}
               aria-label="搜索当前页题目" placeholder="搜索当前页题名或题号"
               className="w-full rounded-[10px] border border-line-300 bg-surface px-2 py-1.5 text-xs outline-none focus:border-accent dark:border-border-dark dark:bg-surface-dark-soft" />
+            {searchHistory.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5" aria-label="最近搜索">
+                {searchHistory.map(term => (
+                  <button key={term} type="button" onClick={() => applySearchHistory(term)}
+                    className="max-w-full truncate rounded-full border border-border px-2 py-0.5 text-[10px] text-text-secondary transition-colors hover:border-accent hover:text-accent dark:border-border-dark dark:text-text-dark-secondary">
+                    {term}
+                  </button>
+                ))}
+                <button type="button" aria-label="清空搜索记录"
+                  onClick={() => { clearProblemSearchHistory(); setSearchHistory([]) }}
+                  className="text-[10px] text-text-muted hover:text-accent dark:text-text-dark-muted">清空</button>
+              </div>
+            )}
             {platform === 'LEETCODE' && (
               <label className="flex cursor-pointer items-center gap-2 text-xs text-text-secondary dark:text-text-dark-secondary">
                 <input type="checkbox" checked={showAccepted} onChange={event => setShowAccepted(event.target.checked)} />
@@ -330,7 +436,7 @@ export default function ProblemPanel() {
             <Loader2 size={16} className="animate-spin" /> 正在取回题目列表…
           </div>
         ) : visibleProblems.length ? (
-          <div className="flex-1 min-h-0 overflow-y-auto p-3">
+          <div ref={listRef} onScroll={handleListScroll} className="flex-1 min-h-0 overflow-y-auto p-3">
             <div className="mb-2 px-1 text-[11px] text-text-muted dark:text-text-dark-muted">
               {PLATFORM_LABELS[platform]} · {topicLabel(platform, topic)}
               {difficulty ? ` · ${difficulty === 'EASY' ? '简单' : difficulty === 'MEDIUM' ? '中等' : '困难'}` : ''} · 共 {total} 题
@@ -463,6 +569,7 @@ export default function ProblemPanel() {
       {/* Statement body */}
       <div
         ref={statementRef}
+        onScroll={handleStatementScroll}
         className="flex-1 overflow-y-auto px-5 py-4 text-sm leading-relaxed
                    text-text-primary dark:text-text-dark-primary prose prose-sm
                    dark:prose-invert max-w-none

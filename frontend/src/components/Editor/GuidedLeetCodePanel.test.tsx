@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { leetcodeService } from '@/services/leetcodeService'
 import { GUIDED_CODE_TEMPLATES } from '@/services/guidedCodeTemplates'
+import { readProblemSearchHistory } from '@/services/problemSearchHistory'
+import { readProblemListScroll } from '@/services/problemListScroll'
 import type { Problem } from '@/types'
 import GuidedLeetCodePanel from './GuidedLeetCodePanel'
 
@@ -15,6 +17,7 @@ const problem: Problem = {
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  window.localStorage.clear()
   document.body.innerHTML = ''
 })
 
@@ -38,7 +41,7 @@ describe('guided LeetCode practice', () => {
     const root = createRoot(element)
     await act(async () => {
       root.render(
-        <GuidedLeetCodePanel stageId="code" topic="二分查找" language="python3"
+        <GuidedLeetCodePanel sessionId="lesson-1" stageId="code" topic="二分查找" language="python3"
           code={GUIDED_CODE_TEMPLATES.python3} startedAt={Date.now() - 5000}
           onReplaceCode={onReplaceCode} onAccepted={onAccepted} />,
       )
@@ -51,10 +54,10 @@ describe('guided LeetCode practice', () => {
     })
     expect(listProblems).toHaveBeenCalledWith(expect.objectContaining({ topicSlugs: ['binary-search'] }))
 
-    const select = element.querySelector<HTMLSelectElement>('select[aria-label="选择 LeetCode 题目"]')!
+    const option = Array.from(element.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+      .find(button => button.textContent?.includes('二分查找'))!
     await act(async () => {
-      select.value = 'binary-search'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
+      option.click()
       await Promise.resolve()
     })
     expect(getProblem).toHaveBeenCalledWith('binary-search')
@@ -95,7 +98,7 @@ describe('guided LeetCode practice', () => {
     const root = createRoot(element)
     await act(async () => {
       root.render(
-        <GuidedLeetCodePanel stageId="code" topic="二分查找" language="python3"
+        <GuidedLeetCodePanel sessionId="lesson-1" stageId="code" topic="二分查找" language="python3"
           code="print('custom')" startedAt={Date.now()}
           onReplaceCode={onReplaceCode} onAccepted={vi.fn()} />,
       )
@@ -104,10 +107,10 @@ describe('guided LeetCode practice', () => {
       element.querySelector<HTMLButtonElement>('button[aria-label="LeetCode 实战"]')!.click()
       await Promise.resolve()
     })
-    const select = element.querySelector<HTMLSelectElement>('select[aria-label="选择 LeetCode 题目"]')!
+    const option = Array.from(element.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+      .find(button => button.textContent?.includes('二分查找'))!
     await act(async () => {
-      select.value = 'binary-search'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
+      option.click()
       await Promise.resolve()
     })
     expect(confirm).toHaveBeenCalled()
@@ -125,7 +128,7 @@ describe('guided LeetCode practice', () => {
     const root = createRoot(element)
     await act(async () => {
       root.render(
-        <GuidedLeetCodePanel stageId="code" topic="二分查找" language="python3"
+        <GuidedLeetCodePanel sessionId="lesson-1" stageId="code" topic="二分查找" language="python3"
           code={GUIDED_CODE_TEMPLATES.python3} startedAt={Date.now()}
           onReplaceCode={vi.fn()} onAccepted={vi.fn()} />,
       )
@@ -139,4 +142,184 @@ describe('guided LeetCode practice', () => {
     await act(async () => root.unmount())
     element.remove()
   })
+})
+
+it('remembers filter keywords and re-applies them from the recent list', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.spyOn(leetcodeService, 'listProblems').mockResolvedValue({ problems: [problem], total: 1, pageSize: 50 })
+  const mount = async () => {
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const root = createRoot(element)
+    await act(async () => {
+      root.render(
+        <GuidedLeetCodePanel sessionId="lesson-1" stageId="code" topic="二分查找" language="python3"
+          code={GUIDED_CODE_TEMPLATES.python3} startedAt={Date.now()}
+          onReplaceCode={vi.fn()} onAccepted={vi.fn()} />,
+      )
+    })
+    await act(async () => {
+      const trigger = element.querySelector<HTMLButtonElement>('button[aria-label="LeetCode 实战"]')!
+      if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click()
+      await Promise.resolve()
+    })
+    return { element, root }
+  }
+
+  const firstMount = await mount()
+  const input = firstMount.element.querySelector<HTMLInputElement>('input[aria-label="筛选 LeetCode 题目"]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, ' 二分 ')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+  expect(readProblemSearchHistory()).toEqual(['二分'])
+  expect(firstMount.element.querySelector('[aria-label="最近筛选"]')?.textContent).toContain('二分')
+  await act(async () => firstMount.root.unmount())
+  firstMount.element.remove()
+
+  const secondMount = await mount()
+  const chip = Array.from(secondMount.element.querySelectorAll<HTMLButtonElement>('[aria-label="最近筛选"] button'))
+    .find(button => button.textContent === '二分')!
+  await act(async () => { chip.click() })
+  expect(secondMount.element.querySelector<HTMLInputElement>('input[aria-label="筛选 LeetCode 题目"]')!.value).toBe('二分')
+  await act(async () => {
+    secondMount.element.querySelector<HTMLButtonElement>('button[aria-label="清空筛选记录"]')!.click()
+  })
+  expect(readProblemSearchHistory()).toEqual([])
+  expect(secondMount.element.querySelector('[aria-label="最近筛选"]')).toBeNull()
+  await act(async () => secondMount.root.unmount())
+  secondMount.element.remove()
+})
+
+it('remembers the problem list scroll position for the same topic and filter', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.spyOn(leetcodeService, 'listProblems').mockResolvedValue({ problems: [problem], total: 1, pageSize: 50 })
+  const mount = async () => {
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const root = createRoot(element)
+    await act(async () => {
+      root.render(
+        <GuidedLeetCodePanel sessionId="lesson-1" stageId="code" topic="二分查找" language="python3"
+          code={GUIDED_CODE_TEMPLATES.python3} startedAt={Date.now()}
+          onReplaceCode={vi.fn()} onAccepted={vi.fn()} />,
+      )
+    })
+    await act(async () => {
+      const trigger = element.querySelector<HTMLButtonElement>('button[aria-label="LeetCode 实战"]')!
+      if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click()
+      await Promise.resolve()
+    })
+    return { element, root }
+  }
+
+  const firstMount = await mount()
+  const list = firstMount.element.querySelector<HTMLDivElement>('[aria-label="选择 LeetCode 题目"]')!
+  await act(async () => {
+    list.scrollTop = 120
+    list.dispatchEvent(new Event('scroll', { bubbles: true }))
+  })
+  await act(async () => firstMount.root.unmount())
+  firstMount.element.remove()
+  expect(readProblemListScroll('guided')?.top).toBe(120)
+
+  const secondMount = await mount()
+  expect(secondMount.element.querySelector<HTMLDivElement>('[aria-label="选择 LeetCode 题目"]')!.scrollTop).toBe(120)
+  const input = secondMount.element.querySelector<HTMLInputElement>('input[aria-label="筛选 LeetCode 题目"]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '二分')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(secondMount.element.querySelector<HTMLDivElement>('[aria-label="选择 LeetCode 题目"]')!.scrollTop).toBe(0)
+  await act(async () => secondMount.root.unmount())
+  secondMount.element.remove()
+})
+
+it('remembers whether the practice picker was left expanded', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const listProblems = vi.spyOn(leetcodeService, 'listProblems')
+    .mockResolvedValue({ problems: [problem], total: 1, pageSize: 50 })
+  const mount = async () => {
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const root = createRoot(element)
+    await act(async () => {
+      root.render(
+        <GuidedLeetCodePanel sessionId="lesson-1" stageId="code" topic="二分查找" language="python3"
+          code={GUIDED_CODE_TEMPLATES.python3} startedAt={Date.now()}
+          onReplaceCode={vi.fn()} onAccepted={vi.fn()} />,
+      )
+      await Promise.resolve()
+    })
+    return { element, root }
+  }
+
+  const firstMount = await mount()
+  expect(firstMount.element.querySelector('[aria-label="LeetCode 题目选择"]')).toBeNull()
+  await act(async () => {
+    firstMount.element.querySelector<HTMLButtonElement>('button[aria-label="LeetCode 实战"]')!.click()
+    await Promise.resolve()
+  })
+  expect(firstMount.element.querySelector('[aria-label="LeetCode 题目选择"]')).not.toBeNull()
+  await act(async () => firstMount.root.unmount())
+  firstMount.element.remove()
+
+  listProblems.mockClear()
+  const secondMount = await mount()
+  expect(secondMount.element.querySelector<HTMLButtonElement>('button[aria-label="LeetCode 实战"]')!.getAttribute('aria-expanded')).toBe('true')
+  expect(secondMount.element.querySelector('[aria-label="LeetCode 题目选择"]')).not.toBeNull()
+  expect(listProblems).toHaveBeenCalledTimes(1)
+  await act(async () => secondMount.root.unmount())
+  secondMount.element.remove()
+})
+
+it('restores the bound problem for the same lesson and stage', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.spyOn(leetcodeService, 'listProblems').mockResolvedValue({ problems: [problem], total: 1, pageSize: 50 })
+  const getProblem = vi.spyOn(leetcodeService, 'getProblem').mockResolvedValue(problem)
+  const mount = async (sessionId: string, expand = true) => {
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const root = createRoot(element)
+    await act(async () => {
+      root.render(
+        <GuidedLeetCodePanel sessionId={sessionId} stageId="code" topic="二分查找" language="python3"
+          code={GUIDED_CODE_TEMPLATES.python3} startedAt={Date.now()}
+          onReplaceCode={vi.fn()} onAccepted={vi.fn()} />,
+      )
+    })
+    if (expand) {
+      await act(async () => {
+        const trigger = element.querySelector<HTMLButtonElement>('button[aria-label="LeetCode 实战"]')!
+        if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click()
+        await Promise.resolve()
+      })
+    }
+    return { element, root }
+  }
+
+  const firstMount = await mount('lesson-1')
+  const option = Array.from(firstMount.element.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+    .find(button => button.textContent?.includes('二分查找'))!
+  await act(async () => {
+    option.click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+  expect(firstMount.element.querySelector('[aria-label="LeetCode 题目选择"]')).toBeNull()
+  await act(async () => firstMount.root.unmount())
+  firstMount.element.remove()
+
+  const sameLesson = await mount('lesson-1', false)
+  expect(sameLesson.element.textContent).toContain('更换')
+  expect(sameLesson.element.querySelector('[aria-label="LeetCode 题目选择"]')).toBeNull()
+  expect(getProblem).toHaveBeenCalledTimes(1)
+  await act(async () => sameLesson.root.unmount())
+  sameLesson.element.remove()
+
+  const otherLesson = await mount('lesson-2', false)
+  expect(otherLesson.element.textContent).not.toContain('更换')
+  expect(otherLesson.element.textContent).toContain('可选：绑定真题后直接运行/提交')
+  await act(async () => otherLesson.root.unmount())
+  otherLesson.element.remove()
 })

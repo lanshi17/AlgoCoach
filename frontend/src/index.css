@@ -491,6 +491,28 @@
 
   .code-pane + .code-pane { border-left: 1px solid var(--code-rule); }
 
+  .code-problem-list {
+    @apply max-h-56 overflow-y-auto rounded border;
+    border-color: var(--code-rule);
+    background: var(--code-panel);
+    color: var(--code-ink);
+  }
+
+  .code-problem-option {
+    @apply block w-full truncate px-2 py-1 text-left text-xs transition-colors;
+    color: var(--code-ink);
+  }
+
+  .code-problem-option:hover,
+  .code-problem-option[aria-selected='true'] {
+    background: var(--code-focus-soft);
+    color: var(--code-focus);
+  }
+
+  .code-problem-option[aria-selected='true'] { font-weight: 600; }
+
+  .code-problem-option:disabled { opacity: 0.5; }
+
   .code-label {
     @apply mb-1 block text-[11px] uppercase tracking-wide;
     color: var(--code-muted);

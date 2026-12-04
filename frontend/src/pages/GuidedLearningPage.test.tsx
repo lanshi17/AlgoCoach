@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { agentService } from '@/services/agentService'
 import { GUIDED_CODE_TEMPLATES } from '@/services/guidedCodeTemplates'
 import { readGuidedMasteryQueue } from '@/services/guidedMastery'
+import { readProblemListScroll } from '@/services/problemListScroll'
 import { useAppStore } from '@/stores/useAppStore'
 import GuidedLearningPage from './GuidedLearningPage'
 
@@ -259,6 +260,139 @@ it('fills the code stage with a starter template and swaps it on language change
   await act(async () => { button('恢复模板').click() })
   expect(editor.value).toBe('# my solution')
   act(() => root.unmount()); element.remove()
+})
+
+it('starts the code stage in the remembered language and stores later choices', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  useAppStore.setState({ mode: 'PREP' })
+  localStorage.setItem('algocoach.language', 'java')
+  const plan = JSON.stringify({ stages: [
+    { name: '概念热身', type: 'concept', instruction: '讲解二分查找的核心概念。' },
+    { name: '编码实战', type: 'code', instruction: '给出一道二分查找编程题。' },
+    { name: '复盘', type: 'review', instruction: '复盘代码和复杂度。' },
+  ] })
+  vi.spyOn(agentService, 'chatStream').mockImplementation(async message => ({ content:
+    message.includes('学习规划师') ? plan
+      : message.includes('二分查找编程题') ? '请实现二分查找并返回下标。' : '先理解区间收缩。' }))
+  const element = document.createElement('div'); document.body.appendChild(element)
+  const root = createRoot(element)
+  await act(async () => root.render(<MemoryRouter><GuidedLearningPage /></MemoryRouter>))
+  const input = element.querySelector<HTMLInputElement>('input[aria-label="学习知识点"]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '二分查找')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const button = (label: string) => Array.from(element.querySelectorAll('button')).find(item => item.textContent?.trim() === label)!
+  await act(async () => { button('开始学习').click() })
+  await act(async () => { button('下一步：编码实战').click() })
+
+  const select = element.querySelector<HTMLSelectElement>('select[aria-label="编程语言"]')!
+  const editor = element.querySelector<HTMLTextAreaElement>('textarea[aria-label="编程题代码编辑器"]')!
+  expect(select.value).toBe('java')
+  expect(editor.value).toBe(GUIDED_CODE_TEMPLATES.java)
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, 'cpp')
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(localStorage.getItem('algocoach.language')).toBe('cpp')
+  expect(editor.value).toBe(GUIDED_CODE_TEMPLATES.cpp)
+  act(() => root.unmount()); element.remove()
+})
+
+it('restores the outline scroll position of the same lesson', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  useAppStore.setState({ mode: 'PREP' })
+  const plan = JSON.stringify({ stages: [
+    { name: '概念热身', type: 'concept', instruction: '讲解二分查找的核心概念。' },
+    { name: '编码实战', type: 'code', instruction: '给出一道二分查找编程题。' },
+    { name: '复盘', type: 'review', instruction: '复盘代码和复杂度。' },
+  ] })
+  vi.spyOn(agentService, 'chatStream').mockImplementation(async message => ({ content:
+    message.includes('学习规划师') ? plan
+      : message.includes('二分查找编程题') ? '请实现二分查找并返回下标。' : '先理解区间收缩。' }))
+
+  const mount = async () => {
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const root = createRoot(element)
+    await act(async () => root.render(<MemoryRouter><GuidedLearningPage /></MemoryRouter>))
+    return { element, root }
+  }
+  const button = (element: HTMLElement, label: string) =>
+    Array.from(element.querySelectorAll('button')).find(item => item.textContent?.trim() === label)!
+
+  const firstMount = await mount()
+  const input = firstMount.element.querySelector<HTMLInputElement>('input[aria-label="学习知识点"]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '二分查找')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => { button(firstMount.element, '开始学习').click() })
+
+  const outline = firstMount.element.querySelector<HTMLElement>('aside[aria-label="学习大纲"] div.overflow-y-auto')!
+  await act(async () => {
+    outline.scrollTop = 120
+    outline.dispatchEvent(new Event('scroll', { bubbles: true }))
+  })
+  await act(async () => firstMount.root.unmount())
+  firstMount.element.remove()
+  expect(readProblemListScroll('outline')?.top).toBe(120)
+
+  const secondMount = await mount()
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+  expect(secondMount.element.querySelector<HTMLElement>('aside[aria-label="学习大纲"] div.overflow-y-auto')!.scrollTop).toBe(120)
+  act(() => secondMount.root.unmount())
+  secondMount.element.remove()
+})
+
+it('restores the conversation scroll position of the same lesson', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  useAppStore.setState({ mode: 'PREP' })
+  const plan = JSON.stringify({ stages: [
+    { name: '概念热身', type: 'concept', instruction: '讲解二分查找的核心概念。' },
+    { name: '编码实战', type: 'code', instruction: '给出一道二分查找编程题。' },
+    { name: '复盘', type: 'review', instruction: '复盘代码和复杂度。' },
+  ] })
+  vi.spyOn(agentService, 'chatStream').mockImplementation(async message => ({ content:
+    message.includes('学习规划师') ? plan
+      : message.includes('二分查找编程题') ? '请实现二分查找并返回下标。' : '先理解区间收缩。' }))
+
+  const mount = async () => {
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const root = createRoot(element)
+    await act(async () => root.render(<MemoryRouter><GuidedLearningPage /></MemoryRouter>))
+    return { element, root }
+  }
+  const button = (element: HTMLElement, label: string) =>
+    Array.from(element.querySelectorAll('button')).find(item => item.textContent?.trim() === label)!
+
+  const firstMount = await mount()
+  const input = firstMount.element.querySelector<HTMLInputElement>('input[aria-label="学习知识点"]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '二分查找')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => { button(firstMount.element, '开始学习').click() })
+
+  const conversation = firstMount.element.querySelector<HTMLElement>('[aria-label="学习对话"]')!
+  await act(async () => {
+    conversation.scrollTop = 180
+    conversation.dispatchEvent(new Event('scroll', { bubbles: true }))
+  })
+  await act(async () => firstMount.root.unmount())
+  firstMount.element.remove()
+  expect(readProblemListScroll('conversation')?.top).toBe(180)
+
+  const secondMount = await mount()
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+  expect(secondMount.element.querySelector<HTMLElement>('[aria-label="学习对话"]')!.scrollTop).toBe(180)
+  act(() => secondMount.root.unmount())
+  secondMount.element.remove()
 })
 
 it('detaches the guided code area into a floating code window', async () => {

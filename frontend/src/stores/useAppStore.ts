@@ -3,6 +3,7 @@ import type { AgentMode, Problem, ChatMessage, AnimationJob, RunResult, Training
 import { CODE_LANGUAGES } from '@/services/languages'
 import { appendLocalPracticeRecord, flushLocalPracticeRecords, queueLocalPracticeRecord, readLocalPracticeRecords, type LocalPracticeRecord } from '@/services/localProgress'
 import { workspaceStorageKey } from '@/services/deepTutorCapabilities'
+import { readCodeLanguagePreference, saveCodeLanguagePreference } from '@/services/codeLanguagePrefs'
 
 const GOALS: TrainingGoal[] = ['contest', 'interview_prep', 'casual']
 const DRAFTS_KEY = workspaceStorageKey('algocoach.problemDrafts')
@@ -202,7 +203,7 @@ const DEFAULT_PROVIDER: ModelProviderConfig = {
 const INITIAL_ACTIVE_PROBLEM = readActiveProblem()
 const INITIAL_DRAFTS = readDrafts()
 const INITIAL_PROBLEM_FOCUS_TIMES = readProblemFocusTimes()
-const INITIAL_LANGUAGE = readPreference('algocoach.language', CODE_LANGUAGES, 'rust')
+const INITIAL_LANGUAGE = readCodeLanguagePreference('rust')
 const INITIAL_FOCUS_ELAPSED_SEC = INITIAL_ACTIVE_PROBLEM
   ? INITIAL_PROBLEM_FOCUS_TIMES[problemKey(INITIAL_ACTIVE_PROBLEM)] ?? 0
   : 0
@@ -457,7 +458,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   lang: INITIAL_LANGUAGE,
   setLang: l => set(state => {
     if (state.mode === 'FOCUS') return {}
-    savePreference('algocoach.language', l)
+    saveCodeLanguagePreference(l)
     if (l === state.lang) return {}
     if (!state.activeProblem) return { lang: l }
     const problemDrafts = saveDraft(state.problemDrafts, state.activeProblem, {

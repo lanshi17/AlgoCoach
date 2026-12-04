@@ -7,6 +7,9 @@ import { hduService } from '@/services/hduService'
 import { agentService } from '@/services/agentService'
 import { OPEN_COACH_EVENT, takeTurnCapability } from '@/services/deepTutorCapabilities'
 import { useAppStore } from '@/stores/useAppStore'
+import { readProblemPickerPrefs, saveProblemPickerPrefs } from '@/services/problemPickerPrefs'
+import { readProblemSearchHistory, rememberProblemSearch } from '@/services/problemSearchHistory'
+import { readProblemListScroll } from '@/services/problemListScroll'
 import type { Problem } from '@/types'
 import ProblemPanel from './ProblemPanel'
 
@@ -32,6 +35,7 @@ it('leaves platform login to Settings instead of repeating the entry in the pick
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  window.localStorage.clear()
 })
 
 it('ignores an old detail response after the user changes platforms', async () => {
@@ -355,4 +359,192 @@ it('prefills a deep-solve prompt without sending it', async () => {
   window.removeEventListener(OPEN_COACH_EVENT, onOpen)
   await act(async () => root.unmount())
   element.remove()
+})
+
+it('restores the remembered platform, difficulty, topic, and AC filter', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  saveProblemPickerPrefs({ platform: 'LEETCODE', difficulty: 'MEDIUM', topic: 'array-hash', showAccepted: true, page: 2 })
+  const listProblems = vi.spyOn(leetcodeService, 'listProblems')
+    .mockResolvedValue({ problems: [first], total: 120, pageSize: 50 })
+  const element = document.createElement('div')
+  document.body.appendChild(element)
+  const root = createRoot(element)
+
+  await act(async () => {
+    root.render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><ProblemPanel /></MemoryRouter>)
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+
+  expect(element.querySelector<HTMLSelectElement>('select[aria-label="按难度筛选"]')!.value).toBe('MEDIUM')
+  expect(element.querySelector<HTMLSelectElement>('select[aria-label="按专项训练筛选"]')!.value).toBe('array-hash')
+  expect(element.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true)
+  expect(listProblems).toHaveBeenCalledWith({ page: 2, difficulty: 'MEDIUM', topicSlugs: ['array', 'hash-table'] })
+  expect(element.textContent).toContain('2 / 3')
+  await act(async () => root.unmount())
+  element.remove()
+})
+
+it('saves picker filters for the next picker visit', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  vi.spyOn(leetcodeService, 'listProblems').mockResolvedValue({ problems: [first], total: 120, pageSize: 50 })
+  const element = document.createElement('div')
+  document.body.appendChild(element)
+  const root = createRoot(element)
+
+  await act(async () => {
+    root.render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><ProblemPanel /></MemoryRouter>)
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+
+  const difficulty = element.querySelector<HTMLSelectElement>('select[aria-label="按难度筛选"]')!
+  const topic = element.querySelector<HTMLSelectElement>('select[aria-label="按专项训练筛选"]')!
+  await act(async () => {
+    difficulty.value = 'HARD'
+    difficulty.dispatchEvent(new Event('change', { bubbles: true }))
+    topic.value = 'dynamic-programming'
+    topic.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+
+  expect(readProblemPickerPrefs()).toEqual({
+    platform: 'LEETCODE',
+    difficulty: 'HARD',
+    topic: 'dynamic-programming',
+    showAccepted: false,
+    page: 1,
+  })
+
+  await act(async () => {
+    Array.from(element.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent === '下一页')!.click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+  expect(readProblemPickerPrefs().page).toBe(2)
+  expect(element.textContent).toContain('2 / 3')
+  await act(async () => root.unmount())
+  element.remove()
+})
+
+it('remembers search keywords and re-applies them from the recent list', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  vi.spyOn(leetcodeService, 'listProblems').mockResolvedValue({ problems: [first], total: 1, pageSize: 50 })
+  const mount = async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><ProblemPanel /></MemoryRouter>)
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    return { container, root }
+  }
+
+  const firstMount = await mount()
+  const input = firstMount.container.querySelector<HTMLInputElement>('input[aria-label="搜索当前页题目"]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '  first  ')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  })
+  expect(readProblemSearchHistory()).toEqual(['first'])
+  expect(firstMount.container.querySelector('[aria-label="最近搜索"]')?.textContent).toContain('first')
+  await act(async () => firstMount.root.unmount())
+  firstMount.container.remove()
+
+  rememberProblemSearch('search')
+  const secondMount = await mount()
+  const chips = Array.from(secondMount.container.querySelectorAll<HTMLButtonElement>('[aria-label="最近搜索"] button'))
+    .filter(chip => !chip.hasAttribute('aria-label'))
+  expect(chips.map(chip => chip.textContent)).toEqual(['search', 'first'])
+  await act(async () => { chips.find(chip => chip.textContent === 'first')!.click() })
+  expect(secondMount.container.querySelector<HTMLInputElement>('input[aria-label="搜索当前页题目"]')!.value).toBe('first')
+  expect(readProblemSearchHistory()).toEqual(['first', 'search'])
+  await act(async () => {
+    secondMount.container.querySelector<HTMLButtonElement>('button[aria-label="清空搜索记录"]')!.click()
+  })
+  expect(readProblemSearchHistory()).toEqual([])
+  expect(secondMount.container.querySelector('[aria-label="最近搜索"]')).toBeNull()
+  await act(async () => secondMount.root.unmount())
+  secondMount.container.remove()
+})
+
+it('restores the list scroll position for the same filters and resets it when they change', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  vi.spyOn(leetcodeService, 'listProblems').mockResolvedValue({ problems: [first], total: 120, pageSize: 50 })
+  const mount = async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><ProblemPanel /></MemoryRouter>)
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    return { container, root }
+  }
+
+  const firstMount = await mount()
+  const list = firstMount.container.querySelector<HTMLDivElement>('div.overflow-y-auto')!
+  await act(async () => {
+    list.scrollTop = 180
+    list.dispatchEvent(new Event('scroll', { bubbles: true }))
+  })
+  await act(async () => firstMount.root.unmount())
+  firstMount.container.remove()
+  expect(readProblemListScroll()?.top).toBe(180)
+
+  const secondMount = await mount()
+  const restored = secondMount.container.querySelector<HTMLDivElement>('div.overflow-y-auto')!
+  expect(restored.scrollTop).toBe(180)
+
+  const input = secondMount.container.querySelector<HTMLInputElement>('input[aria-label="搜索当前页题目"]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'first')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(secondMount.container.querySelector<HTMLDivElement>('div.overflow-y-auto')!.scrollTop).toBe(0)
+  await act(async () => secondMount.root.unmount())
+  secondMount.container.remove()
+})
+
+it('restores the statement scroll position per problem and resets it on a switch', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  useAppStore.setState({ ...useAppStore.getInitialState(), activeProblem: first, mode: 'PREP' }, true)
+  vi.spyOn(leetcodeService, 'getProblem').mockResolvedValue(first)
+  const mount = async () => {
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const root = createRoot(element)
+    await act(async () => {
+      root.render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><ProblemPanel /></MemoryRouter>)
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    return { element, root }
+  }
+
+  const firstMount = await mount()
+  const statement = firstMount.element.querySelector<HTMLDivElement>('div.overflow-y-auto')!
+  await act(async () => {
+    statement.scrollTop = 240
+    statement.dispatchEvent(new Event('scroll', { bubbles: true }))
+  })
+  await act(async () => firstMount.root.unmount())
+  firstMount.element.remove()
+  expect(readProblemListScroll('statement')?.top).toBe(240)
+
+  const secondMount = await mount()
+  expect(secondMount.element.querySelector<HTMLDivElement>('div.overflow-y-auto')!.scrollTop).toBe(240)
+
+  const other: Problem = { ...first, platformId: 'two', title: 'Second problem' }
+  vi.spyOn(leetcodeService, 'getProblem').mockResolvedValue(other)
+  await act(async () => {
+    useAppStore.getState().setActiveProblem(other)
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+  expect(secondMount.element.querySelector<HTMLDivElement>('div.overflow-y-auto')!.scrollTop).toBe(0)
+  await act(async () => secondMount.root.unmount())
+  secondMount.element.remove()
 })

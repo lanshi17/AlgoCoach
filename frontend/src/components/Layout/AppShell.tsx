@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { LastRouteRedirect, RememberLastRoute } from './RouteMemory'
 import { AlertCircle, ExternalLink, Loader2, PanelTop, RefreshCw, RotateCcw, Save } from 'lucide-react'
 import { useAppStore } from '@/stores/useAppStore'
 import Sidebar from './Sidebar'
@@ -164,24 +165,27 @@ export default function AppShell() {
 
 function AppRoutes() {
   return (
-    <Suspense fallback={<PageLoading />}>
-      <Routes>
-        <Route path="/" element={<Navigate to="/home" replace />} />
-        <Route path="/home" element={<LearningHomePage />} />
-        <Route path="/learning/guided" element={<GuidedLearningPage />} />
-        <Route path="/learning/lesson/:lessonId" element={<TeachingLessonPage />} />
-        <Route path="/learning/dashboard" element={<LearningSpacePage />} />
-        <Route path="/workspace" element={<Workspace />} />
-        <Route path="/progress" element={<ProgressPage />} />
-        <Route path="/knowledge" element={<KnowledgeBasePage />} />
-        <Route path="/knowledge/graph" element={<KnowledgeGraphPage />} />
-        <Route path="/knowledge/library" element={<KnowledgeBasePage />} />
-        <Route path="/notebook" element={<NotebookPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/settings/platforms" element={<PlatformLoginPage />} />
-        <Route path="*" element={<Navigate to="/home" replace />} />
-      </Routes>
-    </Suspense>
+    <>
+      <RememberLastRoute />
+      <Suspense fallback={<PageLoading />}>
+        <Routes>
+          <Route path="/" element={<LastRouteRedirect />} />
+          <Route path="/home" element={<LearningHomePage />} />
+          <Route path="/learning/guided" element={<GuidedLearningPage />} />
+          <Route path="/learning/lesson/:lessonId" element={<TeachingLessonPage />} />
+          <Route path="/learning/dashboard" element={<LearningSpacePage />} />
+          <Route path="/workspace" element={<Workspace />} />
+          <Route path="/progress" element={<ProgressPage />} />
+          <Route path="/knowledge" element={<KnowledgeBasePage />} />
+          <Route path="/knowledge/graph" element={<KnowledgeGraphPage />} />
+          <Route path="/knowledge/library" element={<KnowledgeBasePage />} />
+          <Route path="/notebook" element={<NotebookPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings/platforms" element={<PlatformLoginPage />} />
+          <Route path="*" element={<Navigate to="/home" replace />} />
+        </Routes>
+      </Suspense>
+    </>
   )
 }
 
