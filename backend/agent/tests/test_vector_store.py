@@ -216,3 +216,12 @@ async def test_invalid_records_and_collections_are_rejected(store):
         await store.upsert(COLLECTION_PROBLEM_CONTENT, [VectorRecord("", "text")])
     with pytest.raises(VectorStoreError):
         await store.upsert(COLLECTION_PROBLEM_CONTENT, [VectorRecord("id", "   ")])
+
+
+async def test_upsert_batches_large_record_sets(store):
+    records = [
+        VectorRecord(f"doc-{index}", f"document number {index}", {"chunk": index})
+        for index in range(300)
+    ]
+    assert await store.upsert(COLLECTION_PROBLEM_CONTENT, records) == 300
+    assert await store.count(COLLECTION_PROBLEM_CONTENT) == 300

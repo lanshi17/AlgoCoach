@@ -61,6 +61,9 @@ DEFAULT_TOP_K = 5
 MAX_TOP_K = 10
 MAX_INDEX_CHARS = 500
 MAX_RESULT_CHARS = 500
+# Bound each Chroma call so a large reindex is a sequence of small embedding
+# batches instead of one provider/model call carrying every document.
+UPSERT_BATCH_SIZE = 256
 
 _WHITESPACE_RE = re.compile(r"\s+")
 
@@ -254,11 +257,13 @@ class VectorStore:
 
     def _upsert_sync(self, collection: str, records: list[VectorRecord]) -> int:
         target = self._collection(collection)
-        target.upsert(
-            ids=[record.id for record in records],
-            documents=[record.document for record in records],
-            metadatas=[record.metadata for record in records],
-        )
+        for start in range(0, len(records), UPSERT_BATCH_SIZE):
+            batch = records[start:start + UPSERT_BATCH_SIZE]
+            target.upsert(
+                ids=[record.id for record in batch],
+                documents=[record.document for record in batch],
+                metadatas=[record.metadata for record in batch],
+            )
         return len(records)
 
     async def query(

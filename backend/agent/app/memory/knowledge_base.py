@@ -10,6 +10,7 @@ import os
 import re
 import stat
 import threading
+import time
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,17 @@ MAX_FILES = 20
 MAX_TEXT_CHARS = 2_000_000
 CHUNK_CHARS = 1_200
 CHUNK_OVERLAP = 120
+# Remote embedding calls are bounded so a large source (e.g. a zip containing
+# hundreds of notes) never becomes one provider request that exceeds the input
+# limit or times out. Transient failures get a small retry budget.
+EMBEDDING_BATCH_SIZE = 64
+EMBEDDING_MAX_ATTEMPTS = 3
+EMBEDDING_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+EMBEDDING_HTTP_TIMEOUT = 60.0
+# Extraction guards keep a malformed or malicious archive in check.
+MAX_ZIP_ENTRIES = 2_000
+MAX_ZIP_TOTAL_BYTES = MAX_TOTAL_BYTES
+MAX_ZIP_DEPTH = 4
 ALLOWED_SUFFIXES = {
     ".txt", ".md", ".markdown", ".rst", ".log", ".json", ".csv", ".tsv",
     ".yaml", ".yml", ".html", ".htm", ".pdf", ".docx", ".zip",
@@ -43,7 +55,12 @@ class KnowledgeBaseError(ValueError):
 
 
 class RemoteEmbeddingFunction:
-    """Chroma callable for OpenAI-compatible ``/embeddings`` providers."""
+    """Chroma callable for OpenAI-compatible ``/embeddings`` providers.
+
+    Inputs are sent in bounded batches with a short retry budget: knowledge
+    uploads can contain hundreds of chunks, while providers cap request size
+    and occasionally answer with transient 429/5xx responses.
+    """
 
     def __init__(self, base_url: str, model: str, api_key: str):
         self.base_url = base_url.rstrip("/")
@@ -65,25 +82,62 @@ class RemoteEmbeddingFunction:
         return True
 
     def __call__(self, input: list[str]) -> list[list[float]]:
+        if not input:
+            return []
+        vectors: list[list[float]] = []
+        for start in range(0, len(input), EMBEDDING_BATCH_SIZE):
+            batch = input[start:start + EMBEDDING_BATCH_SIZE]
+            vectors.extend(self._embed_batch(batch))
+        return vectors
+
+    def _endpoint(self) -> str:
         endpoint = self.base_url
         if not endpoint.endswith("/embeddings"):
             endpoint += "/embeddings"
+        return endpoint
+
+    def _headers(self) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        try:
-            with self._lock, httpx.Client(timeout=60.0) as client:
-                response = client.post(endpoint, headers=headers, json={
-                    "model": self.model, "input": input,
-                })
-        except httpx.TimeoutException as exc:
-            raise KnowledgeBaseError("embedding Provider 请求超时，请检查网络或稍后重试") from exc
-        except httpx.HTTPError as exc:
-            raise KnowledgeBaseError("embedding Provider 网络请求失败，请检查 Base URL") from exc
-        if response.status_code >= 400:
-            raise KnowledgeBaseError(
-                f"embedding Provider 返回 HTTP {response.status_code}"
-            )
+        return headers
+
+    def _embed_batch(self, batch: list[str]) -> list[list[float]]:
+        payload = {"model": self.model, "input": batch}
+        for attempt in range(EMBEDDING_MAX_ATTEMPTS):
+            try:
+                with self._lock, httpx.Client(timeout=EMBEDDING_HTTP_TIMEOUT) as client:
+                    response = client.post(
+                        self._endpoint(), headers=self._headers(), json=payload
+                    )
+            except httpx.TimeoutException as exc:
+                if attempt + 1 >= EMBEDDING_MAX_ATTEMPTS:
+                    raise KnowledgeBaseError(
+                        "embedding Provider 请求超时，请检查网络或稍后重试"
+                    ) from exc
+            except httpx.HTTPError as exc:
+                if attempt + 1 >= EMBEDDING_MAX_ATTEMPTS:
+                    raise KnowledgeBaseError(
+                        "embedding Provider 网络请求失败，请检查 Base URL"
+                    ) from exc
+            else:
+                if (
+                    response.status_code in EMBEDDING_RETRY_STATUSES
+                    and attempt + 1 < EMBEDDING_MAX_ATTEMPTS
+                ):
+                    time.sleep(0.5 * (2 ** attempt))
+                    continue
+                if response.status_code >= 400:
+                    raise KnowledgeBaseError(
+                        f"embedding Provider 返回 HTTP {response.status_code}"
+                    )
+                return self._parse_response(response, len(batch))
+            time.sleep(0.5 * (2 ** attempt))
+        # Unreachable: the final attempt of every failure path raises above.
+        raise KnowledgeBaseError("embedding Provider 请求失败")
+
+    @staticmethod
+    def _parse_response(response: httpx.Response, expected: int) -> list[list[float]]:
         try:
             payload = response.json()
         except ValueError as exc:
@@ -93,7 +147,9 @@ class RemoteEmbeddingFunction:
             raise KnowledgeBaseError("embedding Provider 返回缺少 data")
         ordered = sorted(data, key=lambda item: item.get("index", 0))
         vectors = [item.get("embedding") for item in ordered]
-        if not all(isinstance(vector, list) and vector for vector in vectors):
+        if len(vectors) != expected or not all(
+            isinstance(vector, list) and vector for vector in vectors
+        ):
             raise KnowledgeBaseError("embedding Provider 返回了无效向量")
         return [[float(value) for value in vector] for vector in vectors]
 
@@ -264,6 +320,51 @@ def _safe_name(name: str) -> str:
     return clean[:180]
 
 
+_MARKDOWN_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_HTML_IMAGE_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+_MULTIPLE_BLANK_LINES_RE = re.compile(r"\n{3,}")
+
+
+def _markdown_text(raw: str) -> str:
+    """Drop screenshot/image references before chunking; they are embedding noise."""
+    text = _MARKDOWN_IMAGE_RE.sub("", raw)
+    text = _HTML_IMAGE_RE.sub("", text)
+    return _MULTIPLE_BLANK_LINES_RE.sub("\n\n", text)
+
+
+def _zip_display_name(info: zipfile.ZipInfo) -> str:
+    """Decode an archive entry name.
+
+    Windows archivers often store GBK-encoded Chinese names without the UTF-8
+    flag, in which case zipfile falls back to cp437 and yields mojibake.
+    """
+    if info.flag_bits & 0x800:
+        return info.filename
+    try:
+        return info.filename.encode("cp437").decode("gbk")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return info.filename
+
+
+def _safe_relative_path(name: str) -> str:
+    """Sanitize an in-archive path while preserving its folder structure.
+
+    Flattening to a basename makes distinct notes that share a file name
+    collide on chunk ids and silently overwrite each other; folders carry
+    meaning in note vaults, so they are kept as ``/``-separated segments.
+    """
+    segments: list[str] = []
+    for raw in name.replace("\\", "/").split("/"):
+        if not raw or raw in {".", ".."}:
+            continue
+        clean = re.sub(r"[^\w.()\-\u3400-\u9fff ]+", "_", raw).strip(" .")
+        if clean and clean not in {".", ".."}:
+            segments.append(clean)
+    if not segments:
+        raise KnowledgeBaseError("文件名无效")
+    return "/".join(segments)[:180]
+
+
 def _html_text(value: str) -> str:
     value = re.sub(r"<script\b[^>]*>.*?</script>", " ", value, flags=re.I | re.S)
     value = re.sub(r"<style\b[^>]*>.*?</style>", " ", value, flags=re.I | re.S)
@@ -286,18 +387,10 @@ def _pdf_text(data: bytes) -> str:
         raise KnowledgeBaseError("PDF 无法解析，请确认文件未加密且内容可复制") from exc
 
 
-def _extract_bytes(name: str, data: bytes) -> list[tuple[str, str]]:
+def _extract_bytes(name: str, data: bytes, *, depth: int = 0) -> list[tuple[str, str]]:
     suffix = Path(name).suffix.lower()
     if suffix == ".zip":
-        outputs: list[tuple[str, str]] = []
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            for item in archive.infolist():
-                if item.is_dir() or item.file_size > MAX_FILE_BYTES:
-                    continue
-                nested = _safe_name(item.filename)
-                if Path(nested).suffix.lower() in ALLOWED_SUFFIXES - {".zip"}:
-                    outputs.extend(_extract_bytes(nested, archive.read(item)))
-        return outputs
+        return _extract_zip(data, depth)
     if suffix == ".docx":
         text = _docx_text(data)
     elif suffix == ".pdf":
@@ -315,8 +408,34 @@ def _extract_bytes(name: str, data: bytes) -> list[tuple[str, str]]:
             raise KnowledgeBaseError(f"JSON 文件 {name} 无法解析") from exc
     else:
         text = data.decode("utf-8", "replace")
+    if suffix in {".md", ".markdown"}:
+        text = _markdown_text(text)
     text = text[:MAX_TEXT_CHARS].strip()
     return [(name, text)] if text else []
+
+
+def _extract_zip(data: bytes, depth: int) -> list[tuple[str, str]]:
+    if depth >= MAX_ZIP_DEPTH:
+        raise KnowledgeBaseError("压缩包嵌套层级过深，已停止解析")
+    outputs: list[tuple[str, str]] = []
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        entries = [item for item in archive.infolist() if not item.is_dir()]
+        if len(entries) > MAX_ZIP_ENTRIES:
+            raise KnowledgeBaseError(f"压缩包内文件数超过 {MAX_ZIP_ENTRIES} 个上限")
+        if sum(item.file_size for item in entries) > MAX_ZIP_TOTAL_BYTES:
+            raise KnowledgeBaseError("压缩包解压后的总大小不能超过 100 MB")
+        seen: set[str] = set()
+        for item in entries:
+            if item.file_size > MAX_FILE_BYTES:
+                continue
+            entry_name = _safe_relative_path(_zip_display_name(item))
+            if entry_name in seen:
+                continue
+            if Path(entry_name).suffix.lower() not in ALLOWED_SUFFIXES - {".zip"}:
+                continue
+            seen.add(entry_name)
+            outputs.extend(_extract_bytes(entry_name, archive.read(item), depth=depth + 1))
+    return outputs
 
 
 def _chunks(text: str) -> Iterable[str]:
