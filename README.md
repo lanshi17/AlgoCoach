@@ -247,6 +247,7 @@ Cookie 明文只存在本机 Gateway 的 SQLite；Gateway 只把它附加到发�
 - [前端设计](docs/frontend.md) — 工作区状态、编辑器和交互约束
 - [记忆系统](docs/memory-system.md) — SQLite、Chroma 和 ReMe 的数据模型
 - [Remotion 设计](docs/remotion.md) — 预置动画和生成式沙箱
+- [发布说明](docs/release-notes.md) — 各版本安装包、更新内容与已知限制
 
 ## 参考开源项目
 
