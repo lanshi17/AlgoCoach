@@ -92,7 +92,6 @@ async function startBundledServices(root) {
   while (agentPort === gatewayPort) agentPort = await availablePort()
   gatewayBaseUrl = `http://127.0.0.1:${gatewayPort}`
   const userData = app.getPath('userData')
-  updateChecker = createUpdateChecker({ currentVersion: app.getVersion() })
   vectorRuntime = createVectorRuntime({ root, userData })
   localServices = startLocalServices({ root, dataDir: join(userData, 'data'), gatewayPort, agentPort, enabled: true, vectorPackages: vectorRuntime.activePath })
   if (localServices.processes.length !== 2) throw new Error('桌面应用的后端运行文件不完整。')
@@ -115,6 +114,10 @@ else app.on('second-instance', () => {
 
 if (hasInstanceLock) app.whenReady().then(async () => {
   buildMenu()
+  // The update checker exists in every startup path (dev shell, packaged
+  // with or without the bundled sidecar) so the settings page always has
+  // a version to show.
+  updateChecker = createUpdateChecker({ currentVersion: app.getVersion() })
   const bundledRoot = join(process.resourcesPath, 'sidecar')
   if (app.isPackaged && existsSync(bundledRoot)) {
     await startBundledServices(bundledRoot)
