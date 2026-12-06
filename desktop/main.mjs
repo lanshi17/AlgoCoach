@@ -25,7 +25,9 @@ async function createWindow() {
   let url
   if (isDev) {
     url = await startFrontendDevServer()
+  } else {
     desktopServer ??= await startDesktopServer({ port: 18765, distRoot: join(DESKTOP_ROOT, 'embedded-dist'), gatewayBaseUrl, vectorRuntime, updateChecker })
+    url = desktopServer.url
   }
 
   const window = new BrowserWindow({
