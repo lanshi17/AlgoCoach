@@ -53,6 +53,7 @@
       "menu.mjs",
       "server.mjs",
       "services.mjs",
+      "updates.mjs",
       "vector-runtime.mjs",
       "package.json",
       "embedded-dist/**/*"
