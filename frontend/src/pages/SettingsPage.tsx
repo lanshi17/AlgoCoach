@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { Download, SlidersHorizontal, Upload } from 'lucide-react'
+import { Download, RefreshCw, SlidersHorizontal, Upload } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { readProviderApiKey, useAppStore } from '@/stores/useAppStore'
 import { createWorkspace, getWorkspaceId, readWorkspaceManifests, switchWorkspace, type WorkspaceManifest } from '@/services/deepTutorCapabilities'
@@ -10,6 +10,7 @@ import { createWorkspaceExport } from '@/services/workspaceExport'
 import { importWorkspaceSnapshot, parseWorkspaceSnapshot, WORKSPACE_IMPORT_MAX_BYTES } from '@/services/workspaceImport'
 import { parseMasteryBundle } from '@/services/masterySync'
 import { normalizeHubUrl, readAutoSyncSettings, readLastAutoSync, readLastAutoSyncFailure, runAutoSync, saveAutoSyncSettings, type AutoSyncFailure, type AutoSyncResult, type AutoSyncSettings } from '@/services/autoSync'
+import { applyDesktopUpdate, checkDesktopUpdate, probeDesktopUpdate, type DesktopUpdateStatus } from '@/services/desktopUpdates'
 import type { CoachStyle, ModelProviderConfig, TrainingGoal } from '@/types'
 import { CUSTOM_PROVIDER_PRESET, PROTOCOL_OPTIONS, PROVIDER_PRESETS, providerFromPreset } from '@/services/providerPresets'
 import { DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_OUTPUT_TOKENS } from '@/services/providerPresets'
@@ -68,6 +69,10 @@ export default function SettingsPage() {
     () => JSON.stringify(providerDraft) !== JSON.stringify(provider),
     [providerDraft, provider],
   )
+  const [updateStatus, setUpdateStatus] = useState<DesktopUpdateStatus | null>(null)
+  const [updateMessage, setUpdateMessage] = useState('')
+  const [updateError, setUpdateError] = useState(false)
+  const [updateBusy, setUpdateBusy] = useState(false)
   const { lang, theme } = useAppStore(useShallow(state => ({ lang: state.lang, theme: state.theme })))
 
   const chooseProvider = (id: string) => {
@@ -303,6 +308,54 @@ export default function SettingsPage() {
     }
   }
 
+
+  const refreshUpdateStatus = async () => {
+    const next = await probeDesktopUpdate()
+    setUpdateStatus(next)
+    return next
+  }
+
+  const checkForUpdates = async () => {
+    if (updateBusy) return
+    setUpdateBusy(true)
+    setUpdateError(false)
+    setUpdateMessage('')
+    try {
+      const next = await checkDesktopUpdate()
+      setUpdateStatus(next)
+      if (next.state === 'ready') {
+        setUpdateMessage(`新版本 ${next.latestVersion} 已下载，退出应用后即可安装。`)
+      } else if (next.state === 'available' || next.state === 'idle') {
+        setUpdateMessage(next.latestVersion ? `已发现新版本 ${next.latestVersion}，但当前平台没有匹配的安装包。` : '当前已是最新版本。')
+      } else if (next.state === 'error') {
+        setUpdateError(true)
+        setUpdateMessage('检查更新失败，请检查网络后重试。')
+      }
+    } catch (cause) {
+      setUpdateError(true)
+      setUpdateMessage(cause instanceof Error ? cause.message : '检查更新失败，请检查网络后重试。')
+    } finally {
+      setUpdateBusy(false)
+    }
+  }
+
+  const installUpdate = async () => {
+    if (updateBusy || updateStatus?.state !== 'ready') return
+    setUpdateBusy(true)
+    setUpdateError(false)
+    setUpdateMessage('')
+    try {
+      await applyDesktopUpdate()
+      setUpdateMessage('更新安装包已打开；应用退出后请按系统提示完成安装。')
+    } catch (cause) {
+      setUpdateError(true)
+      setUpdateMessage(cause instanceof Error ? cause.message : '启动更新失败。')
+    } finally {
+      setUpdateBusy(false)
+    }
+  }
+
+  useEffect(() => { void refreshUpdateStatus() }, [])
   return (
     <PageShell title="设置" icon={<SlidersHorizontal size={18} />} width="narrow">
         <section className="space-y-6 rounded-card border border-border bg-surface p-6 sm:p-7">
@@ -498,6 +551,39 @@ export default function SettingsPage() {
                 </Button>
                 {lastAutoSync && <span className="text-xs text-text-muted dark:text-text-dark-muted">最近同步：{new Date(lastAutoSync).toLocaleString()}</span>}
                 {autoSyncMessage && <span role="status" aria-live="polite" className={`max-w-xs text-xs ${autoSyncError ? 'text-danger' : 'text-success'}`}>{autoSyncMessage}</span>}
+              </div>
+            </div>
+          </div>
+
+          <div className="border-t border-border pt-6">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <p className="text-[13px] font-semibold text-text-primary">应用版本与更新</p>
+                <p className="mt-1 text-xs leading-5 text-text-secondary dark:text-text-dark-secondary">
+                  {updateStatus?.currentVersion
+                    ? `当前版本 ${updateStatus.currentVersion}。新版本会在启动时自动检查并后台下载，检查与安装都在本机完成。`
+                    : '当前运行在浏览器或网页版；版本更新请在应用内检查或前往 GitHub Releases 下载。'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                {updateMessage && (
+                  <span role="status" aria-live="polite" className={`max-w-xs text-xs ${updateError ? 'text-danger' : 'text-success'}`}>
+                    {updateMessage}
+                  </span>
+                )}
+                {updateStatus?.currentVersion && (
+                  <Button onClick={() => void checkForUpdates()} disabled={updateBusy} aria-busy={updateBusy}>
+                    <RefreshCw size={15} />{updateBusy ? '正在检查…' : '检查更新'}
+                  </Button>
+                )}
+                {updateStatus?.state === 'ready' && (
+                  <Button variant="primary" onClick={() => void installUpdate()} disabled={updateBusy} aria-busy={updateBusy}>
+                    <Download size={15} />安装更新并退出
+                  </Button>
+                )}
+                {updateStatus?.releaseUrl && (
+                  <a className="text-xs text-accent hover:underline" href={updateStatus.releaseUrl} target="_blank" rel="noreferrer">查看发布说明</a>
+                )}
               </div>
             </div>
           </div>

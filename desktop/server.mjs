@@ -22,9 +22,9 @@ const MIME_TYPES = {
   '.ttf': 'font/ttf',
 }
 
-export function startDesktopServer({ port = 0, distRoot = FRONTEND_DIST, gatewayBaseUrl = process.env.ALGOCOACH_GATEWAY_URL ?? 'http://127.0.0.1:8080', vectorRuntime } = {}) {
+export function startDesktopServer({ port = 0, distRoot = FRONTEND_DIST, gatewayBaseUrl = process.env.ALGOCOACH_GATEWAY_URL ?? 'http://127.0.0.1:8080', vectorRuntime, updateChecker } = {}) {
   const gateway = new URL(gatewayBaseUrl)
-  const server = http.createServer((request, response) => {
+  const server = http.createServer(async (request, response) => {
     if (!isAllowedRequest(request, server.address())) {
       response.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' })
       response.end('请求来源不被允许')
@@ -39,6 +39,38 @@ export function startDesktopServer({ port = 0, distRoot = FRONTEND_DIST, gateway
       if (request.method === 'POST') vectorRuntime.start()
       response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
       response.end(JSON.stringify(vectorRuntime.status()))
+      return
+    }
+    if (request.url === '/api/desktop/updates') {
+      if (!updateChecker) { response.writeHead(404).end(); return }
+      if (request.method !== 'GET' && request.method !== 'POST') {
+        response.writeHead(405, { allow: 'GET, POST' }).end()
+        return
+      }
+      if (request.method === 'POST') {
+        const result = await updateChecker.check()
+        response.writeHead(result.state === 'error' ? 503 : 200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+        response.end(JSON.stringify(result))
+        return
+      }
+      response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      response.end(JSON.stringify(updateChecker.status()))
+      return
+    }
+    if (request.url === '/api/desktop/updates/apply') {
+      if (!updateChecker) { response.writeHead(404).end(); return }
+      if (request.method !== 'POST') {
+        response.writeHead(405, { allow: 'POST' }).end()
+        return
+      }
+      try {
+        await updateChecker.apply()
+        response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+        response.end(JSON.stringify(updateChecker.status()))
+      } catch (error) {
+        response.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+        response.end(JSON.stringify({ message: String(error?.message ?? error) }))
+      }
       return
     }
     if (vectorRuntime && !vectorRuntime.activePath && request.url?.startsWith('/api/agent/knowledge/')) {

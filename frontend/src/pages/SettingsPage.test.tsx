@@ -290,4 +290,57 @@ describe('provider setup return path', () => {
     expect(messages.some(text => text.includes('已补充 任务 1 条'))).toBe(true)
     expect(messages.some(text => text.includes('来源 workspace：remote-device'))).toBe(true)
   })
+
+  it('shows the current desktop version and checks for updates on demand', async () => {
+    const responses = [
+      new Response(JSON.stringify({ state: 'idle', currentVersion: '0.2.8', latestVersion: null, releaseUrl: null, downloadPath: null }),
+        { status: 200, headers: { 'content-type': 'application/json' } }),
+      new Response(JSON.stringify({ state: 'ready', currentVersion: '0.2.8', latestVersion: '0.2.9',
+        releaseUrl: 'https://github.com/lanshi17/AlgoCoach/releases/tag/v0.2.9',
+        downloadPath: '/tmp/algocoach-updates/AlgoCoach-0.2.9-arm64.dmg' }),
+        { status: 200, headers: { 'content-type': 'application/json' } }),
+    ]
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && url.includes('/apply')) {
+        return Promise.resolve(new Response(JSON.stringify({ state: 'ready', currentVersion: '0.2.8' }),
+          { status: 200, headers: { 'content-type': 'application/json' } }))
+      }
+      return Promise.resolve(responses.shift() ?? responses[0])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await act(async () => {
+      root.render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><SettingsPage /></MemoryRouter>)
+    })
+
+    await vi.waitFor(() => expect(element.textContent).toContain('当前版本 0.2.8'))
+    expect(fetchMock).toHaveBeenCalledWith('/api/desktop/updates', expect.objectContaining({ method: 'GET' }))
+    expect(element.querySelector('button') && Array.from(element.querySelectorAll('button'))
+      .some(button => button.textContent?.includes('检查更新'))).toBe(true)
+
+    await act(async () => {
+      Array.from(element.querySelectorAll<HTMLButtonElement>('button'))
+        .find(button => button.textContent?.includes('检查更新'))!.click()
+    })
+    await vi.waitFor(() => expect(element.textContent).toContain('0.2.9 已下载'))
+    expect(fetchMock).toHaveBeenCalledWith('/api/desktop/updates', expect.objectContaining({ method: 'POST' }))
+
+    const install = Array.from(element.querySelectorAll<HTMLButtonElement>('button'))
+      .find(button => button.textContent?.includes('安装更新并退出'))
+    expect(install).toBeDefined()
+    await act(async () => install!.click())
+    expect(fetchMock).toHaveBeenCalledWith('/api/desktop/updates/apply', expect.objectContaining({ method: 'POST' }))
+    expect(element.textContent).toContain('更新安装包已打开')
+  })
+
+  it('keeps the web build quiet when the desktop update endpoint is absent', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 404 })))
+    await act(async () => {
+      root.render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><SettingsPage /></MemoryRouter>)
+    })
+    await act(async () => {})
+
+    expect(element.textContent).toContain('浏览器或网页版')
+    expect(Array.from(element.querySelectorAll('button'))
+      .some(button => button.textContent?.includes('检查更新'))).toBe(false)
+  })
 })
